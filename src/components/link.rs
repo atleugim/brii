@@ -5,6 +5,7 @@ use std::rc::Rc;
 use gpui::{
   App, ClickEvent, ElementId, IntoElement, RenderOnce, SharedString, Window, div, prelude::*,
 };
+use gpui_base::TestSupportExt as _;
 
 use crate::components::checkbox::focus_visible;
 use crate::components::focus::{DISABLED_OPACITY, focus_ring};
@@ -84,27 +85,32 @@ impl RenderOnce for Link {
       .clone();
     let focused = focus_visible(&focus_handle, window);
 
-    gpui_base::Link::new(self.id)
-      .track_focus(&focus_handle)
-      .disabled(self.disabled)
-      .when_some(self.href, |this, href| {
-        this
-          .href(href)
-          .open_with(|href, _, _, cx| cx.open_url(href))
-      })
-      .when_some(self.on_click, |this, on_click| {
-        this.on_activate(move |event, window, cx| on_click(event, window, cx))
-      })
-      .text_size(self.size.px())
-      .line_height(self.size.line_height())
-      .text_color(color)
-      .rounded(Radius::Small.px())
-      .cursor_pointer()
-      .hover(|style| style.underline())
-      .when(focused, |this| {
-        this.shadow(vec![focus_ring(palette.focus_ring)])
-      })
-      .styles(|styles| styles.disabled(|style| style.opacity(DISABLED_OPACITY).cursor_default()))
-      .child(div().child(self.label))
+    let id = self.id.clone();
+    // Observed by id, as gpui-base's own buttons are, so UI tests can find it.
+    div().id(id).test_support().child(
+      gpui_base::Link::new(self.id)
+        .accessibility_label(self.label.clone())
+        .when(!self.disabled, |this| this.track_focus(&focus_handle))
+        .disabled(self.disabled)
+        .when_some(self.href, |this, href| {
+          this
+            .href(href)
+            .open_with(|href, _, _, cx| cx.open_url(href))
+        })
+        .when_some(self.on_click, |this, on_click| {
+          this.on_activate(move |event, window, cx| on_click(event, window, cx))
+        })
+        .text_size(self.size.px())
+        .line_height(self.size.line_height())
+        .text_color(color)
+        .rounded(Radius::Small.px())
+        .cursor_pointer()
+        .hover(|style| style.underline())
+        .when(focused, |this| {
+          this.shadow(vec![focus_ring(palette.focus_ring)])
+        })
+        .styles(|styles| styles.disabled(|style| style.opacity(DISABLED_OPACITY).cursor_default()))
+        .child(div().child(self.label)),
+    )
   }
 }

@@ -1,6 +1,7 @@
 //! Tooltip: a short hint that shows while the pointer rests on something.
 
 use gpui::{AnyView, App, Context, IntoElement, Render, SharedString, Window, div, prelude::*};
+use gpui_base::TestSupportExt as _;
 
 use crate::theme::Theme;
 use crate::tokens::{Radius, Space, TextSize};
@@ -54,26 +55,31 @@ impl Render for TooltipView {
   fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
     let palette = *Theme::palette(cx);
     let tooltip = &self.0;
-    div().p(Space::Small400.px()).child(
-      gpui_base::Tooltip::new("brii-tooltip")
-        .flex()
-        .items_center()
-        .gap(Space::Small200.px())
-        .px(Space::Small200.px())
-        .py(Space::Small400.px())
-        .rounded(Radius::Base.px())
-        .bg(palette.text)
-        .text_color(palette.background)
-        .text_size(TextSize::Small.px())
-        .line_height(TextSize::Small.line_height())
-        .child(tooltip.text.clone())
-        .when(!tooltip.shortcut.is_empty(), |this| {
-          this.child(
-            div()
-              .text_color(palette.background.opacity(0.65))
-              .child(SharedString::from(tooltip.shortcut.join(""))),
-          )
-        }),
-    )
+    // Observed so UI tests can find it; outside tests this is a plain wrapper.
+    div()
+      .id("brii-tooltip")
+      .test_support()
+      .p(Space::Small400.px())
+      .child(
+        gpui_base::Tooltip::new("brii-tooltip-popup")
+          .flex()
+          .items_center()
+          .gap(Space::Small200.px())
+          .px(Space::Small200.px())
+          .py(Space::Small400.px())
+          .rounded(Radius::Base.px())
+          .bg(palette.text)
+          .text_color(palette.background)
+          .text_size(TextSize::Small.px())
+          .line_height(TextSize::Small.line_height())
+          .child(tooltip.text.clone())
+          .when(!tooltip.shortcut.is_empty(), |this| {
+            this.child(
+              div()
+                .text_color(palette.background.opacity(0.65))
+                .child(SharedString::from(tooltip.shortcut.join(""))),
+            )
+          }),
+      )
   }
 }

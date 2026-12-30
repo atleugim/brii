@@ -25,7 +25,8 @@ pub struct Checkbox {
   id: ElementId,
   label: Option<SharedString>,
   details: Option<SharedString>,
-  state: CheckboxState,
+  checked: bool,
+  indeterminate: bool,
   disabled: bool,
   on_change: Option<ChangeHandler>,
 }
@@ -36,7 +37,8 @@ impl Checkbox {
       id: id.into(),
       label: None,
       details: None,
-      state: CheckboxState::Unchecked,
+      checked: false,
+      indeterminate: false,
       disabled: false,
       on_change: None,
     }
@@ -55,21 +57,25 @@ impl Checkbox {
   }
 
   pub fn checked(mut self, checked: bool) -> Self {
-    self.state = if checked {
-      CheckboxState::Checked
-    } else {
-      CheckboxState::Unchecked
-    };
+    self.checked = checked;
     self
   }
 
-  /// Shows a dash: some of the options the box stands for are on and some off. Clicking it turns
-  /// them all on.
+  /// Shows a dash: some of the options the box stands for are on and some off. It wins over
+  /// [`Checkbox::checked`], whichever is called first. Clicking it turns them all on.
   pub fn indeterminate(mut self, indeterminate: bool) -> Self {
-    if indeterminate {
-      self.state = CheckboxState::Indeterminate;
-    }
+    self.indeterminate = indeterminate;
     self
+  }
+
+  fn state(&self) -> CheckboxState {
+    if self.indeterminate {
+      CheckboxState::Indeterminate
+    } else if self.checked {
+      CheckboxState::Checked
+    } else {
+      CheckboxState::Unchecked
+    }
   }
 
   pub fn disabled(mut self, disabled: bool) -> Self {
@@ -92,8 +98,9 @@ impl RenderOnce for Checkbox {
       .read(cx)
       .clone();
     let focused = focus_visible(&focus_handle, window);
-    let on = self.state != CheckboxState::Unchecked;
-    let mark = match self.state {
+    let state = self.state();
+    let on = state != CheckboxState::Unchecked;
+    let mark = match state {
       CheckboxState::Checked => Some(IconName::Check),
       CheckboxState::Indeterminate => Some(IconName::Minus),
       CheckboxState::Unchecked => None,
@@ -151,7 +158,7 @@ impl RenderOnce for Checkbox {
     });
 
     gpui_base::Checkbox::new(self.id)
-      .state(self.state)
+      .state(state)
       .disabled(self.disabled)
       .track_focus(&focus_handle)
       .when_some(self.label, |this, label| this.accessibility_label(label))

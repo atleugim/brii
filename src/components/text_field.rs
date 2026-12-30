@@ -1,8 +1,8 @@
 //! TextField: a single line of text the person types, with its label, a hint and an error.
 
 use gpui::{
-  App, Entity, Focusable as _, FontWeight, IntoElement, MouseButton, RenderOnce, SharedString,
-  Window, div, prelude::*,
+  App, Entity, Focusable as _, FontWeight, IntoElement, MouseButton, RenderOnce, Role,
+  SharedString, Window, div, prelude::*,
 };
 use gpui_base::input::{Input, InputAccessibility, InputState};
 
@@ -21,6 +21,11 @@ use crate::tokens::{ControlSize, Space, TextSize};
 /// ```
 ///
 /// Subscribe to the state for `InputEvent::Change` to hear each edit.
+///
+/// The field owns the state's accessibility: it announces the editor as a text input with the
+/// field's label (or the placeholder when there is none), and keeps a masked value to itself.
+/// Set an id for UI tests with [`TextField::accessibility_id`], not on the state. The details and
+/// the error are shown but not yet announced: gpui-base has no way to describe an editor.
 #[derive(IntoElement)]
 pub struct TextField {
   state: Entity<InputState>,
@@ -28,6 +33,7 @@ pub struct TextField {
   details: Option<SharedString>,
   error: Option<SharedString>,
   prefix: Option<IconName>,
+  accessibility_id: Option<SharedString>,
   size: ControlSize,
   disabled: bool,
 }
@@ -40,6 +46,7 @@ impl TextField {
       details: None,
       error: None,
       prefix: None,
+      accessibility_id: None,
       size: ControlSize::Base,
       disabled: false,
     }
@@ -69,6 +76,12 @@ impl TextField {
     self
   }
 
+  /// A stable name for the field in the accessibility tree, for UI tests and automation.
+  pub fn accessibility_id(mut self, id: impl Into<SharedString>) -> Self {
+    self.accessibility_id = Some(id.into());
+    self
+  }
+
   pub fn size(mut self, size: ControlSize) -> Self {
     self.size = size;
     self
@@ -88,11 +101,18 @@ impl RenderOnce for TextField {
     let focused = !disabled && state.read(cx).focus_handle(cx).is_focused(window);
     let invalid = self.error.is_some();
 
-    // Both only change the state when the value differs, so redrawing costs nothing.
-    let label = self.label.clone();
+    // The field owns what assistive technology hears about the editor: built from its own props
+    // on every frame. `set_disabled` only changes the state when the value differs.
+    let presentation = state.read(cx).presentation();
+    let placeholder = Some(presentation.placeholder().clone()).filter(|text| !text.is_empty());
+    let accessibility = InputAccessibility::new(Some(Role::TextInput))
+      .with_label(self.label.clone().or_else(|| placeholder.clone()))
+      .with_placeholder(placeholder)
+      .with_accessibility_id(self.accessibility_id.clone())
+      .with_value_exposed(!presentation.is_masked());
     state.update(cx, |state, cx| {
       state.set_disabled(disabled, cx);
-      state.set_accessibility(InputAccessibility::new(None).with_label(label));
+      state.set_accessibility(accessibility);
     });
 
     let border = if invalid {

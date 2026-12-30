@@ -1,21 +1,65 @@
-//! The controls answer the pointer and the keyboard as they should, in GPUI's test window.
+//! The controls answer the pointer and the keyboard as they should, and tell assistive technology
+//! what they are, in GPUI's test window.
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use brii::{
-  Button, Checkbox, InputState, Menu, MenuItem, Select, SelectOption, Switch, TextField, Theme,
+  Button, Checkbox, InputState, Link, Menu, MenuItem, Select, SelectOption, Slider, SliderState,
+  Switch, TextField, Theme, Tooltip,
 };
 use gpui::{
-  AppContext as _, Context, ElementId, Entity, IntoElement, Modifiers, Render, SharedString,
-  TestAppContext, VisualTestContext, Window, div, prelude::*,
+  AnyElement, AppContext as _, Context, ElementId, Entity, IntoElement, Modifiers, Render, Role,
+  TestAppContext, VisualTestContext, Window, div, point, prelude::*, px,
 };
+use gpui_base::test_support::{ElementSnapshot, find, find_all, snapshots};
 
 /// What the controls in a harness reported.
 type Log = Rc<RefCell<Vec<String>>>;
 
-fn setup(cx: &mut TestAppContext) {
+type Build = Box<dyn Fn(&Log, &mut Window, &mut Context<Harness>) -> AnyElement>;
+
+/// A window that draws whatever `build` returns, with a log its controls write to.
+struct Harness {
+  log: Log,
+  build: Build,
+}
+
+impl Render for Harness {
+  fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    div().size_full().child((self.build)(&self.log, window, cx))
+  }
+}
+
+/// Opens a window on gpui-base's root, as an app does, drawing `build`.
+fn open(
+  cx: &mut TestAppContext,
+  build: impl Fn(&Log, &mut Window, &mut Context<Harness>) -> AnyElement + 'static,
+) -> (&mut VisualTestContext, Log, Entity<Harness>) {
   cx.update(|cx| brii::init(Theme::light(), cx));
+  let log = Log::default();
+  let harness = Rc::new(RefCell::new(None));
+  let (_, cx) = cx.add_window_view({
+    let log = log.clone();
+    let harness = harness.clone();
+    move |window, cx| {
+      let view = cx.new(|_| Harness {
+        log,
+        build: Box::new(build),
+      });
+      *harness.borrow_mut() = Some(view.clone());
+      gpui_base::Root::new(view, window, cx)
+    }
+  });
+  let harness = harness.borrow().clone().expect("the harness is open");
+  draw(cx);
+  (cx, log, harness)
+}
+
+/// Writes `entry` to the log.
+fn note(log: &Log, entry: impl Into<String>) {
+  log.borrow_mut().push(entry.into());
 }
 
 /// Draws the window, as GPUI does before a frame is shown.
@@ -24,17 +68,36 @@ fn draw(cx: &mut VisualTestContext) {
   cx.update(|window, cx| window.draw(cx).clear(cx));
 }
 
-/// Clicks the middle of the element with `id`.
-fn click(cx: &mut VisualTestContext, id: impl Into<ElementId>) {
+/// The element with `id`, which must be the only one.
+fn element(cx: &mut VisualTestContext, id: impl Into<ElementId>) -> ElementSnapshot {
   draw(cx);
   let id = id.into();
-  let center = cx.update(|window, _| {
-    gpui_base::test_support::find(window, &[], &id)
-      .unwrap_or_else(|| panic!("{id:?} is on screen"))
-      .bounds()
-      .center()
-  });
-  cx.simulate_click(center, Modifiers::default());
+  cx.update(|window, _| find(window, &[], &id).unwrap_or_else(|| panic!("{id:?} is drawn")))
+}
+
+/// The element assistive technology knows by `role` and `label`.
+fn by_role(cx: &mut VisualTestContext, role: Role, label: &str) -> Option<ElementSnapshot> {
+  draw(cx);
+  cx.update(|window, _| {
+    snapshots(window)
+      .into_iter()
+      .find(|element| element.role() == Some(role) && element.label() == Some(label))
+  })
+}
+
+fn click_at(cx: &mut VisualTestContext, element: &ElementSnapshot) {
+  cx.simulate_click(element.bounds().center(), Modifiers::default());
+  draw(cx);
+}
+
+/// Clicks the middle of the element with `id`.
+fn click(cx: &mut VisualTestContext, id: impl Into<ElementId>) {
+  let element = element(cx, id);
+  click_at(cx, &element);
+}
+
+fn keys(cx: &mut VisualTestContext, keystrokes: &str) {
+  cx.simulate_keystrokes(keystrokes);
   draw(cx);
 }
 
@@ -43,193 +106,373 @@ fn shown(cx: &mut VisualTestContext, id: impl Into<ElementId>) -> bool {
   draw(cx);
   let id = id.into();
   cx.update(|window, _| {
-    gpui_base::test_support::find_all(window, &[], &id)
+    find_all(window, &[], &id)
       .iter()
       .any(|element| element.visible())
   })
 }
 
-struct Toggles {
-  log: Log,
-  checked: bool,
+fn logged(log: &Log) -> Vec<String> {
+  log.borrow().clone()
 }
 
-impl Render for Toggles {
-  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    let log = self.log.clone();
-    let switch_log = self.log.clone();
+#[gpui::test]
+fn a_checkbox_and_a_switch_report_the_value_they_should_take(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let (checkbox, switch) = (log.clone(), log.clone());
     div()
       .flex()
       .flex_col()
       .child(
         Checkbox::new("checkbox")
           .label("Notifications")
-          .checked(self.checked)
-          .on_change(cx.listener(move |this, checked: &bool, _, cx| {
-            log.borrow_mut().push(format!("checkbox {checked}"));
-            this.checked = *checked;
-            cx.notify();
-          })),
+          .on_change(move |checked, _, _| note(&checkbox, format!("checkbox {checked}"))),
       )
       .child(
         Switch::new("switch")
           .label("Dark mode")
-          .on_change(move |checked, _, _| {
-            switch_log.borrow_mut().push(format!("switch {checked}"))
-          }),
+          .checked(true)
+          .on_change(move |checked, _, _| note(&switch, format!("switch {checked}"))),
       )
-  }
-}
-
-#[gpui::test]
-fn a_checkbox_and_a_switch_report_the_value_they_should_take(cx: &mut TestAppContext) {
-  setup(cx);
-  let log = Log::default();
-  let (_, cx) = cx.add_window_view({
-    let log = log.clone();
-    move |_, _| Toggles {
-      log,
-      checked: false,
-    }
+      .into_any_element()
   });
 
   click(cx, "checkbox");
-  click(cx, "checkbox");
   click(cx, "switch");
 
-  assert_eq!(
-    *log.borrow(),
-    ["checkbox true", "checkbox false", "switch true"]
-  );
+  assert_eq!(logged(&log), ["checkbox true", "switch false"]);
 }
 
-struct MenuHarness {
-  log: Log,
-}
-
-impl Render for MenuHarness {
-  fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-    let rename = self.log.clone();
-    let delete = self.log.clone();
+#[gpui::test]
+fn an_indeterminate_checkbox_shows_mixed_whatever_the_builder_order(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
     div()
-      .size_full()
-      .child(Menu::new("menu", Button::new("trigger", "File")).items([
-        MenuItem::action("Rename", move |_, _| {
-          rename.borrow_mut().push("rename".into())
-        }),
-        MenuItem::separator(),
-        MenuItem::action("Delete", move |_, _| {
-          delete.borrow_mut().push("delete".into())
-        }),
-      ]))
+      .flex()
+      .flex_col()
+      .child(
+        Checkbox::new("dash-first")
+          .label("Dash first")
+          .indeterminate(true)
+          .checked(false)
+          .on_change(move |checked, _, _| note(&log, format!("{checked}"))),
+      )
+      .child(
+        Checkbox::new("dash-last")
+          .label("Dash last")
+          .checked(true)
+          .indeterminate(true),
+      )
+      .into_any_element()
+  });
+
+  for id in ["dash-first", "dash-last"] {
+    let checkbox = element(cx, id);
+    assert_eq!(checkbox.indeterminate(), Some(true), "{id} is mixed");
+    assert_eq!(checkbox.checked(), Some(false), "{id} is not checked");
   }
+
+  click(cx, "dash-first");
+  assert_eq!(logged(&log), ["true"], "clicking a mixed box turns it on");
+}
+
+#[gpui::test]
+fn disabled_controls_ignore_the_pointer(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let (checkbox, switch, link, option) = (log.clone(), log.clone(), log.clone(), log.clone());
+    div()
+      .flex()
+      .flex_col()
+      .child(
+        Checkbox::new("checkbox")
+          .label("Off")
+          .disabled(true)
+          .on_change(move |_, _, _| note(&checkbox, "checkbox")),
+      )
+      .child(
+        Switch::new("switch")
+          .label("Off")
+          .disabled(true)
+          .on_change(move |_, _, _| note(&switch, "switch")),
+      )
+      .child(
+        Link::new("link", "Off link")
+          .disabled(true)
+          .on_click(move |_, _, _| note(&link, "link")),
+      )
+      .child(
+        Menu::new("menu", Button::new("menu-trigger", "File").disabled(true))
+          .items([MenuItem::action("Rename", |_, _| {})]),
+      )
+      .child(
+        Select::new("select")
+          .disabled(true)
+          .options([SelectOption::new("a", "A")])
+          .on_change(move |_, _, _| note(&option, "select")),
+      )
+      .into_any_element()
+  });
+
+  click(cx, "checkbox");
+  click(cx, "switch");
+  click(cx, "link");
+  click(cx, "menu-trigger");
+  click(cx, (ElementId::from("select"), "trigger"));
+
+  assert!(logged(&log).is_empty(), "nothing ran: {:?}", logged(&log));
+  assert!(!shown(cx, 0usize), "neither the menu nor the select opened");
 }
 
 #[gpui::test]
 fn a_menu_opens_from_its_button_runs_the_picked_action_and_closes(cx: &mut TestAppContext) {
-  setup(cx);
-  let log = Log::default();
-  let (_, cx) = cx.add_window_view({
-    let log = log.clone();
-    move |window, cx| {
-      let harness = cx.new(|_| MenuHarness { log });
-      gpui_base::Root::new(harness, window, cx)
-    }
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let (rename, delete) = (log.clone(), log.clone());
+    Menu::new("menu", Button::new("trigger", "File"))
+      .items([
+        MenuItem::action("Rename", move |_, _| note(&rename, "rename")),
+        MenuItem::separator(),
+        MenuItem::action("Delete", move |_, _| note(&delete, "delete")),
+      ])
+      .into_any_element()
   });
 
   assert!(!shown(cx, 2usize), "the menu starts closed");
   click(cx, "trigger");
   assert!(shown(cx, 2usize), "clicking the button opens the menu");
+  assert!(
+    by_role(cx, Role::MenuItem, "Delete").is_some(),
+    "its actions are menu items"
+  );
 
   click(cx, 2usize);
-  assert_eq!(*log.borrow(), ["delete"]);
+  assert_eq!(logged(&log), ["delete"]);
   assert!(!shown(cx, 2usize), "picking an action closes the menu");
 }
 
-struct SelectHarness {
-  value: Option<SharedString>,
-}
+#[gpui::test]
+fn a_menu_opens_from_the_keyboard_and_escape_gives_focus_back(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    Menu::new("menu", Button::new("trigger", "File"))
+      .items([MenuItem::action("Rename", |_, _| {})])
+      .into_any_element()
+  });
 
-impl Render for SelectHarness {
-  fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-    div().size_full().child(
-      Select::new("language")
-        .label("Language")
-        .options([
-          SelectOption::new("en", "English"),
-          SelectOption::new("es", "Español"),
-        ])
-        .value(self.value.clone())
-        .on_change(cx.listener(|this, value: &SharedString, _, cx| {
-          this.value = Some(value.clone());
-          cx.notify();
-        })),
-    )
-  }
+  keys(cx, "tab");
+  assert_eq!(
+    element(cx, "trigger").focused(),
+    Some(true),
+    "Tab reaches the button"
+  );
+  keys(cx, "enter");
+  assert!(shown(cx, 0usize), "Enter opens the menu");
+  keys(cx, "escape");
+  assert!(!shown(cx, 0usize), "Escape closes it");
+  assert_eq!(
+    element(cx, "trigger").focused(),
+    Some(true),
+    "focus goes back to the button"
+  );
 }
 
 #[gpui::test]
 fn a_select_reports_the_picked_option(cx: &mut TestAppContext) {
-  setup(cx);
-  let harness = Rc::new(RefCell::new(None::<Entity<SelectHarness>>));
-  let (_, cx) = cx.add_window_view({
-    let harness = harness.clone();
-    move |window, cx| {
-      let view = cx.new(|_| SelectHarness {
-        value: Some("en".into()),
-      });
-      *harness.borrow_mut() = Some(view.clone());
-      gpui_base::Root::new(view, window, cx)
-    }
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    Select::new("language")
+      .label("Language")
+      .options([
+        SelectOption::new("en", "English"),
+        SelectOption::new("es", "Español"),
+      ])
+      .value(Some("en"))
+      .on_change(move |value, _, _| note(&log, value.to_string()))
+      .into_any_element()
   });
-  let harness = harness.borrow().clone().expect("the harness is open");
 
-  click(cx, (ElementId::from("language"), "trigger"));
+  let trigger = by_role(cx, Role::ComboBox, "Language").expect("the field is a labelled combo box");
+  click_at(cx, &trigger);
+  let picked = element(cx, 0usize);
+  assert_eq!(
+    picked.selected(),
+    Some(true),
+    "the current option is marked selected"
+  );
+
   click(cx, 1usize);
-
-  let value = cx.update(|_, cx| harness.read(cx).value.clone());
-  assert_eq!(value.as_deref(), Some("es"));
+  assert_eq!(logged(&log), ["es"]);
   assert!(!shown(cx, 1usize), "picking an option closes the list");
 }
 
-struct FieldHarness {
-  name: Entity<InputState>,
+#[gpui::test]
+fn a_select_opens_from_the_keyboard_and_escape_closes_it(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    Select::new("language")
+      .label("Language")
+      .options([SelectOption::new("en", "English")])
+      .into_any_element()
+  });
+
+  keys(cx, "tab");
+  keys(cx, "enter");
+  assert!(shown(cx, 0usize), "Enter opens the list");
+  keys(cx, "escape");
+  assert!(!shown(cx, 0usize), "Escape closes it");
+  let trigger = element(cx, (ElementId::from("language"), "trigger"));
+  assert_eq!(
+    trigger.focused(),
+    Some(true),
+    "focus goes back to the field"
+  );
 }
 
-impl Render for FieldHarness {
-  fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-    div()
-      .size_full()
-      .child(TextField::new(&self.name).label("Name"))
-  }
+#[derive(Clone)]
+struct Fields {
+  name: Entity<InputState>,
+  password: Entity<InputState>,
+}
+
+/// A window with a name field and a masked password field.
+fn open_fields(cx: &mut TestAppContext) -> (&mut VisualTestContext, Fields) {
+  let fields = Rc::new(RefCell::new(None::<Fields>));
+  let (cx, _, _) = open(cx, {
+    let fields = fields.clone();
+    move |_, window, cx| {
+      let mut fields = fields.borrow_mut();
+      let fields = fields.get_or_insert_with(|| Fields {
+        name: cx.new(|cx| InputState::new(window, cx).placeholder("Ada Lovelace")),
+        password: cx.new(|cx| {
+          InputState::new(window, cx)
+            .masked(true)
+            .default_value("hunter2")
+        }),
+      });
+      div()
+        .flex()
+        .flex_col()
+        .child(TextField::new(&fields.name).label("Name"))
+        .child(TextField::new(&fields.password).label("Password"))
+        .into_any_element()
+    }
+  });
+  let fields = fields.borrow().clone().expect("the fields are drawn");
+  (cx, fields)
 }
 
 #[gpui::test]
-fn a_text_field_takes_what_is_typed_after_a_click(cx: &mut TestAppContext) {
-  setup(cx);
-  let name = Rc::new(RefCell::new(None::<Entity<InputState>>));
-  let (_, cx) = cx.add_window_view({
-    let name = name.clone();
-    move |window, cx| {
-      let state = cx.new(|cx| InputState::new(window, cx));
-      *name.borrow_mut() = Some(state.clone());
-      let harness = cx.new(|_| FieldHarness { name: state });
-      gpui_base::Root::new(harness, window, cx)
-    }
-  });
-  let name = name.borrow().clone().expect("the field is open");
+fn a_text_field_is_a_labelled_text_input_that_takes_what_is_typed(cx: &mut TestAppContext) {
+  let (cx, fields) = open_fields(cx);
 
-  // The harness puts the field at the window's top left: its 18px label, a 4px gap, then the
-  // 32px frame. The frame hands its own semantics to the editor, so it is clicked by position.
-  draw(cx);
-  cx.simulate_click(
-    gpui::point(gpui::px(40.0), gpui::px(38.0)),
-    Modifiers::default(),
-  );
-  draw(cx);
+  let name = by_role(cx, Role::TextInput, "Name").expect("the field is a labelled text input");
+  assert_eq!(name.placeholder(), Some("Ada Lovelace"));
+  click_at(cx, &name);
   cx.simulate_input("Ada");
   draw(cx);
 
-  let value = cx.update(|_, cx| name.read(cx).value());
-  assert_eq!(value.as_ref(), "Ada");
+  assert_eq!(
+    cx.update(|_, cx| fields.name.read(cx).value()).as_ref(),
+    "Ada"
+  );
+  let name = by_role(cx, Role::TextInput, "Name").expect("the field is still there");
+  assert_eq!(
+    name.value(),
+    Some("Ada"),
+    "assistive technology reads the value"
+  );
+}
+
+#[gpui::test]
+fn a_masked_text_field_keeps_its_value_from_assistive_technology(cx: &mut TestAppContext) {
+  let (cx, _) = open_fields(cx);
+
+  let password = by_role(cx, Role::TextInput, "Password").expect("the field is a text input");
+  assert_ne!(password.value(), Some("hunter2"));
+}
+
+#[gpui::test]
+fn a_slider_moves_with_the_pointer_and_the_arrow_keys(cx: &mut TestAppContext) {
+  let volume = Rc::new(RefCell::new(None::<Entity<SliderState>>));
+  let (cx, _, _) = open(cx, {
+    let volume = volume.clone();
+    move |_, _, cx| {
+      let state = volume
+        .borrow_mut()
+        .get_or_insert_with(|| {
+          cx.new(|_| {
+            SliderState::new()
+              .min(0.0)
+              .max(100.0)
+              .step(1.0)
+              .default_value(40.0)
+          })
+        })
+        .clone();
+      div()
+        .w(px(200.0))
+        .child(Slider::new(&state).label("Volume"))
+        .into_any_element()
+    }
+  });
+  let volume = volume.borrow().clone().expect("the slider is drawn");
+  let value = |cx: &mut VisualTestContext| cx.update(|_, cx| volume.read(cx).value().end());
+
+  // Its label is 18px tall and the track sits under it, 4px down, 20px tall.
+  cx.simulate_click(point(px(190.0), px(32.0)), Modifiers::default());
+  draw(cx);
+  let after_click = value(cx);
+  assert!(
+    after_click > 90.0,
+    "a click near the end moves it there: {after_click}"
+  );
+
+  keys(cx, "left");
+  assert_eq!(
+    value(cx),
+    after_click - 1.0,
+    "the left arrow takes a step down"
+  );
+}
+
+#[gpui::test]
+fn a_link_runs_its_action(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    Link::new("link", "Settings")
+      .on_click(move |_, _, _| note(&log, "link"))
+      .into_any_element()
+  });
+
+  click(cx, "link");
+  assert_eq!(logged(&log), ["link"]);
+}
+
+#[gpui::test]
+fn a_button_shows_its_tooltip_while_the_pointer_rests_on_it(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    Button::new("save", "Save")
+      .tooltip(Tooltip::text("Save the file").shortcut(["⌘", "S"]))
+      .into_any_element()
+  });
+
+  let save = element(cx, "save");
+  cx.simulate_mouse_move(save.bounds().center(), None, Modifiers::default());
+  cx.executor().advance_clock(Duration::from_secs(2));
+  draw(cx);
+
+  assert!(shown(cx, "brii-tooltip"), "the tooltip shows");
+}
+
+#[gpui::test]
+fn the_controls_are_labelled_for_assistive_technology(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .flex()
+      .flex_col()
+      .child(Checkbox::new("checkbox").label("Notifications"))
+      .child(Switch::new("switch").label("Dark mode"))
+      .child(Button::new("button", "Save"))
+      .into_any_element()
+  });
+
+  assert!(by_role(cx, Role::CheckBox, "Notifications").is_some());
+  assert!(by_role(cx, Role::Switch, "Dark mode").is_some());
 }
