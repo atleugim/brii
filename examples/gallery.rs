@@ -1,16 +1,53 @@
 //! Every brii component on one screen. Run with `cargo run --example gallery`; the button at the
-//! top switches between the light and the dark theme.
+//! top switches between the light and the dark theme. `BRII_THEME=light` or `dark` picks the
+//! theme it opens with; otherwise it follows the system.
 
 use brii::{
-  Appearance, Background, Border, Button, ButtonVariant, ControlSize, HeadingLevel, Radius, Space,
-  TextColor, Theme, Tone, badge, divider, frame, heading, hstack, paragraph, stack, text,
+  Appearance, Background, Border, Button, ButtonVariant, Checkbox, ControlSize, HeadingLevel,
+  IconName, InputState, Link, Menu, MenuItem, Radius, Select, SelectOption, Slider, SliderState,
+  Space, Switch, TextColor, TextField, Theme, Tone, Tooltip, badge, divider, frame, heading,
+  hstack, kbd, paragraph, stack, text,
 };
 use gpui::{
-  App, Bounds, Context, IntoElement, Render, Window, WindowBounds, WindowOptions, div, prelude::*,
-  px, size,
+  App, Bounds, Context, Entity, IntoElement, Render, SharedString, Window, WindowBounds,
+  WindowOptions, div, prelude::*, px, size,
 };
 
-struct Gallery;
+struct Gallery {
+  name: Entity<InputState>,
+  email: Entity<InputState>,
+  search: Entity<InputState>,
+  volume: Entity<SliderState>,
+  notifications: bool,
+  updates: bool,
+  terms: bool,
+  dark_mode: bool,
+  language: Option<SharedString>,
+  last_action: SharedString,
+}
+
+impl Gallery {
+  fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    Self {
+      name: cx.new(|cx| InputState::new(window, cx).placeholder("Ada Lovelace")),
+      email: cx.new(|cx| InputState::new(window, cx).default_value("ada@")),
+      search: cx.new(|cx| InputState::new(window, cx).placeholder("Search components")),
+      volume: cx.new(|_| {
+        SliderState::new()
+          .min(0.0)
+          .max(100.0)
+          .step(1.0)
+          .default_value(40.0)
+      }),
+      notifications: true,
+      updates: false,
+      terms: false,
+      dark_mode: Theme::of(cx).appearance == Appearance::Dark,
+      language: Some("en".into()),
+      last_action: "Nothing yet".into(),
+    }
+  }
+}
 
 impl Render for Gallery {
   fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -23,9 +60,13 @@ impl Render for Gallery {
       ("Warning", Tone::Warning),
       ("Critical", Tone::Critical),
     ];
+    let email_error = (!self.email.read(cx).value().contains('.'))
+      .then_some("Enter an email such as ada@example.com.");
 
     div()
+      .id("gallery")
       .size_full()
+      .overflow_y_scroll()
       .bg(theme.palette.background)
       .font_family(".SystemUIFont")
       .child(
@@ -37,13 +78,12 @@ impl Render for Gallery {
               .justify(brii::Justify::SpaceBetween)
               .child(heading("brii").level(HeadingLevel::Title))
               .child(
-                Button::new("theme", "Switch theme").on_click(move |_, _, cx| {
-                  let next = match theme.appearance {
-                    Appearance::Light => Theme::dark(),
-                    Appearance::Dark => Theme::light(),
-                  };
-                  brii::init(next, cx);
-                }),
+                Button::new("theme", "Switch theme")
+                  .tooltip(Tooltip::text("Switch between light and dark").shortcut(["⌘", "T"]))
+                  .on_click(cx.listener(|this, _, _, cx| {
+                    this.dark_mode = !this.dark_mode;
+                    brii::set_theme(theme_for(this.dark_mode), cx);
+                  })),
               ),
           )
           .child(section(
@@ -62,6 +102,153 @@ impl Render for Gallery {
               .child(Button::new("remove", "Remove").tone(Tone::Critical))
               .child(Button::new("small", "Small").size(ControlSize::Small))
               .child(Button::new("disabled", "Disabled").disabled(true)),
+          ))
+          .child(section(
+            "Text fields",
+            stack()
+              .gap(Space::Large100)
+              .child(
+                TextField::new(&self.name)
+                  .label("Name")
+                  .details("As it appears on your ID."),
+              )
+              .child(
+                TextField::new(&self.email)
+                  .label("Email")
+                  .error(email_error),
+              )
+              .child(
+                TextField::new(&self.search)
+                  .prefix(IconName::Search)
+                  .size(ControlSize::Small),
+              ),
+          ))
+          .child(section(
+            "Selection",
+            stack()
+              .gap(Space::Large100)
+              .child(
+                Checkbox::new("notifications")
+                  .label("Notifications")
+                  .details("Get a notice when a task finishes.")
+                  .checked(self.notifications)
+                  .on_change(cx.listener(|this, checked, _, cx| {
+                    this.notifications = *checked;
+                    cx.notify();
+                  })),
+              )
+              .child(
+                Checkbox::new("all")
+                  .label("Select all")
+                  .indeterminate(self.updates != self.terms)
+                  .checked(self.updates && self.terms)
+                  .on_change(cx.listener(|this, checked, _, cx| {
+                    this.updates = *checked;
+                    this.terms = *checked;
+                    cx.notify();
+                  })),
+              )
+              .child(
+                stack()
+                  .gap(Space::Small200)
+                  .pl(Space::Large300.px())
+                  .child(
+                    Checkbox::new("updates")
+                      .label("Product updates")
+                      .checked(self.updates)
+                      .on_change(cx.listener(|this, checked, _, cx| {
+                        this.updates = *checked;
+                        cx.notify();
+                      })),
+                  )
+                  .child(
+                    Checkbox::new("terms")
+                      .label("Terms changes")
+                      .checked(self.terms)
+                      .on_change(cx.listener(|this, checked, _, cx| {
+                        this.terms = *checked;
+                        cx.notify();
+                      })),
+                  ),
+              )
+              .child(Checkbox::new("off").label("Disabled").disabled(true))
+              .child(divider())
+              .child(
+                Switch::new("dark")
+                  .label("Dark mode")
+                  .checked(self.dark_mode)
+                  .on_change(cx.listener(|this, checked, _, cx| {
+                    this.dark_mode = *checked;
+                    brii::set_theme(theme_for(this.dark_mode), cx);
+                  })),
+              )
+              .child(Switch::new("locked").label("Disabled").disabled(true))
+              .child(divider())
+              .child(
+                div().w(px(260.0)).child(
+                  Select::new("language")
+                    .label("Language")
+                    .options([
+                      SelectOption::new("en", "English"),
+                      SelectOption::new("es", "Español"),
+                      SelectOption::new("fr", "Français"),
+                      SelectOption::new("ja", "日本語"),
+                    ])
+                    .value(self.language.clone())
+                    .on_change(cx.listener(|this, value: &SharedString, _, cx| {
+                      this.language = Some(value.clone());
+                      cx.notify();
+                    })),
+                ),
+              )
+              .child(Slider::new(&self.volume).label("Volume").show_value(true)),
+          ))
+          .child(section(
+            "Menus and links",
+            stack()
+              .gap(Space::Base)
+              .child(
+                hstack()
+                  .gap(Space::Base)
+                  .child(
+                    Menu::new("file", Button::new("file-button", "File")).items([
+                      MenuItem::action("Rename", {
+                        let this = cx.entity();
+                        move |_, cx| record(&this, "Rename", cx)
+                      })
+                      .shortcut("⌘R"),
+                      MenuItem::action("Duplicate", {
+                        let this = cx.entity();
+                        move |_, cx| record(&this, "Duplicate", cx)
+                      })
+                      .shortcut("⌘D"),
+                      MenuItem::action("Archive", |_, _| {}).disabled(true),
+                      MenuItem::separator(),
+                      MenuItem::action("Delete", {
+                        let this = cx.entity();
+                        move |_, cx| record(&this, "Delete", cx)
+                      })
+                      .tone(Tone::Critical),
+                    ]),
+                  )
+                  .child(
+                    text(format!("Last action: {}", self.last_action)).color(TextColor::Subdued),
+                  ),
+              )
+              .child(
+                hstack()
+                  .gap(Space::Base)
+                  .child(
+                    Link::new("docs", "Open gpui-kit's docs").href("https://gpui-kit.com/base/"),
+                  )
+                  .child(Link::new("remove-link", "Remove account").tone(Tone::Critical)),
+              )
+              .child(
+                hstack()
+                  .gap(Space::Small200)
+                  .child(text("Open the command palette with").color(TextColor::Subdued))
+                  .child(kbd(["⌘", "K"])),
+              ),
           ))
           .child(section(
             "Badges",
@@ -96,6 +283,18 @@ impl Render for Gallery {
   }
 }
 
+/// Writes down which menu action ran, to show it beside the menu.
+fn record(gallery: &Entity<Gallery>, action: &'static str, cx: &mut App) {
+  gallery.update(cx, |gallery, cx| {
+    gallery.last_action = action.into();
+    cx.notify();
+  });
+}
+
+fn theme_for(dark: bool) -> Theme {
+  if dark { Theme::dark() } else { Theme::light() }
+}
+
 /// A titled card holding one group of examples.
 fn section(title: &'static str, content: impl IntoElement) -> impl IntoElement {
   frame()
@@ -110,29 +309,34 @@ fn section(title: &'static str, content: impl IntoElement) -> impl IntoElement {
 }
 
 fn main() {
-  gpui_platform::application().run(|cx: &mut App| {
-    // `BRII_THEME=light` or `dark` picks the theme; otherwise it follows the system.
-    let theme = match std::env::var("BRII_THEME").as_deref() {
-      Ok("light") => Theme::light(),
-      Ok("dark") => Theme::dark(),
-      _ => match cx.window_appearance() {
-        gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark => Theme::dark(),
-        _ => Theme::light(),
-      },
-    };
-    brii::init(theme, cx);
-    let bounds = Bounds::centered(None, size(px(820.0), px(680.0)), cx);
-    let opened = cx.open_window(
-      WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        ..Default::default()
-      },
-      |_, cx| cx.new(|_| Gallery),
-    );
-    cx.spawn(async move |_| {
-      opened.await.expect("the gallery window opens");
-    })
-    .detach();
-    cx.activate(true);
-  });
+  gpui_platform::application()
+    .with_assets(brii::Assets)
+    .run(|cx: &mut App| {
+      let theme = match std::env::var("BRII_THEME").as_deref() {
+        Ok("light") => Theme::light(),
+        Ok("dark") => Theme::dark(),
+        _ => match cx.window_appearance() {
+          gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark => Theme::dark(),
+          _ => Theme::light(),
+        },
+      };
+      brii::init(theme, cx);
+      let bounds = Bounds::centered(None, size(px(820.0), px(900.0)), cx);
+      let opened = cx.open_window(
+        WindowOptions {
+          window_bounds: Some(WindowBounds::Windowed(bounds)),
+          ..Default::default()
+        },
+        |window, cx| {
+          let gallery = cx.new(|cx| Gallery::new(window, cx));
+          // gpui-base's root moves focus with Tab and hosts popups such as menus.
+          cx.new(|cx| gpui_base::Root::new(gallery, window, cx))
+        },
+      );
+      cx.spawn(async move |_| {
+        opened.await.expect("the gallery window opens");
+      })
+      .detach();
+      cx.activate(true);
+    });
 }

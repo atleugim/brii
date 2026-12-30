@@ -1,0 +1,164 @@
+//! Menu: a list of actions that opens from a button.
+
+use std::rc::Rc;
+
+use gpui::{App, ElementId, IntoElement, RenderOnce, Role, SharedString, Window, div, prelude::*};
+
+use crate::components::button::Button;
+use crate::components::popup_list::{Row, separator, surface};
+use crate::icons::IconName;
+use crate::theme::Theme;
+use crate::tokens::{TextSize, Tone};
+
+type ActionHandler = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// One entry of a [`Menu`].
+pub enum MenuItem {
+  Action {
+    label: SharedString,
+    icon: Option<IconName>,
+    tone: Tone,
+    shortcut: Option<SharedString>,
+    disabled: bool,
+    on_select: ActionHandler,
+  },
+  Separator,
+}
+
+impl MenuItem {
+  /// An action that runs `on_select` and closes the menu.
+  pub fn action(
+    label: impl Into<SharedString>,
+    on_select: impl Fn(&mut Window, &mut App) + 'static,
+  ) -> Self {
+    Self::Action {
+      label: label.into(),
+      icon: None,
+      tone: Tone::Neutral,
+      shortcut: None,
+      disabled: false,
+      on_select: Rc::new(on_select),
+    }
+  }
+
+  /// A line between two groups of actions.
+  pub fn separator() -> Self {
+    Self::Separator
+  }
+
+  pub fn icon(mut self, name: IconName) -> Self {
+    if let Self::Action { icon, .. } = &mut self {
+      *icon = Some(name);
+    }
+    self
+  }
+
+  /// [`Tone::Critical`] for an action that destroys something.
+  pub fn tone(mut self, value: Tone) -> Self {
+    if let Self::Action { tone, .. } = &mut self {
+      *tone = value;
+    }
+    self
+  }
+
+  /// The shortcut that does the same, shown at the end of the row, such as `"⌘D"`.
+  pub fn shortcut(mut self, keys: impl Into<SharedString>) -> Self {
+    if let Self::Action { shortcut, .. } = &mut self {
+      *shortcut = Some(keys.into());
+    }
+    self
+  }
+
+  pub fn disabled(mut self, value: bool) -> Self {
+    if let Self::Action { disabled, .. } = &mut self {
+      *disabled = value;
+    }
+    self
+  }
+}
+
+/// A [`Button`] that opens a list of actions under it. Escape or a click outside closes it, and
+/// focus goes back to the button.
+///
+/// ```ignore
+/// Menu::new("file", Button::new("file-button", "File")).items([
+///   MenuItem::action("Rename", |_, _| {}),
+///   MenuItem::separator(),
+///   MenuItem::action("Delete", |_, _| {}).tone(Tone::Critical),
+/// ])
+/// ```
+#[derive(IntoElement)]
+pub struct Menu {
+  id: ElementId,
+  trigger: Button,
+  items: Vec<MenuItem>,
+}
+
+impl Menu {
+  pub fn new(id: impl Into<ElementId>, trigger: Button) -> Self {
+    Self {
+      id: id.into(),
+      trigger,
+      items: Vec::new(),
+    }
+  }
+
+  pub fn items(mut self, items: impl IntoIterator<Item = MenuItem>) -> Self {
+    self.items.extend(items);
+    self
+  }
+}
+
+impl RenderOnce for Menu {
+  fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+    let id = self.id.clone();
+    let items = self.items;
+    gpui_base::Popover::new(self.id)
+      .trigger(self.trigger)
+      .content(move |_, _, cx| {
+        let palette = *Theme::palette(cx);
+        let popover = cx.entity();
+        let rows = items
+          .into_iter()
+          .enumerate()
+          .map(|(index, item)| match item {
+            MenuItem::Separator => separator(&palette),
+            MenuItem::Action {
+              label,
+              icon,
+              tone,
+              shortcut,
+              disabled,
+              on_select,
+            } => {
+              let popover = popover.clone();
+              let color = (tone != Tone::Neutral).then(|| palette.tone(tone).text);
+              Row {
+                id: ElementId::from(index),
+                role: Role::MenuItem,
+                label,
+                icon,
+                color,
+                trailing: shortcut.map(|keys| {
+                  div()
+                    .text_size(TextSize::Small.px())
+                    .text_color(palette.text_secondary)
+                    .child(keys)
+                    .into_any_element()
+                }),
+                selected: false,
+                disabled,
+                on_click: Box::new(move |_, window, cx| {
+                  popover.update(cx, |popover, cx| popover.dismiss(window, cx));
+                  on_select(window, cx);
+                }),
+              }
+              .render(&palette)
+            }
+          });
+        surface((id.clone(), "menu"), cx)
+          .role(Role::Menu)
+          .children(rows)
+      })
+  }
+}

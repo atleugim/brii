@@ -123,9 +123,19 @@ impl Theme {
   }
 }
 
-/// Makes `theme` the one every component draws with, and hands its colors to `gpui-base`'s
-/// controls. Call it before opening the first window, and again to switch themes.
+/// Sets brii up and makes `theme` the one every component draws with. Call it once, before the
+/// first window opens: it also sets up `gpui-base`, whose controls bind their keys then. Switch
+/// themes later with [`set_theme`].
 pub fn init(theme: Theme, cx: &mut App) {
+  if !cx.has_global::<Theme>() {
+    gpui_base::init(cx);
+  }
+  set_theme(theme, cx);
+}
+
+/// Makes `theme` the one every component draws with, and hands its colors to `gpui-base`'s
+/// controls. Open windows redraw with it.
+pub fn set_theme(theme: Theme, cx: &mut App) {
   let palette = theme.palette;
   let base = gpui_base::Theme::global_mut(cx);
   base.appearance = match theme.appearance {

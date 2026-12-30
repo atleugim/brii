@@ -1,17 +1,14 @@
 //! Button: a label that runs an action when clicked, or on Enter or Space while it has focus.
 
 use gpui::{
-  App, BoxShadow, ClickEvent, ElementId, FocusHandle, FontWeight, Hsla, IntoElement, RenderOnce,
-  SharedString, Window, div, point, prelude::*, px,
+  App, ClickEvent, ElementId, FocusHandle, FontWeight, Hsla, IntoElement, RenderOnce, SharedString,
+  Window, div, prelude::*,
 };
 
+use crate::components::focus::{DISABLED_OPACITY, focus_ring};
+use crate::components::tooltip::Tooltip;
 use crate::theme::{Palette, Theme};
 use crate::tokens::{ControlSize, Tone};
-
-/// The width of the ring around a button the keyboard is on.
-const RING_WIDTH: f32 = 2.0;
-/// The opacity of a disabled button.
-const DISABLED_OPACITY: f32 = 0.5;
 
 /// How much a button stands out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -40,6 +37,8 @@ pub struct Button {
   full_width: bool,
   accessibility_label: Option<SharedString>,
   focus_handle: Option<FocusHandle>,
+  tooltip: Option<Tooltip>,
+  selected: bool,
   on_click: Option<ClickHandler>,
 }
 
@@ -55,6 +54,8 @@ impl Button {
       full_width: false,
       accessibility_label: None,
       focus_handle: None,
+      tooltip: None,
+      selected: false,
       on_click: None,
     }
   }
@@ -96,6 +97,12 @@ impl Button {
   /// Uses a focus handle the caller owns, to move focus to the button from code.
   pub fn track_focus(mut self, focus_handle: &FocusHandle) -> Self {
     self.focus_handle = Some(focus_handle.clone());
+    self
+  }
+
+  /// A hint that shows while the pointer rests on the button.
+  pub fn tooltip(mut self, tooltip: Tooltip) -> Self {
+    self.tooltip = Some(tooltip);
     self
   }
 
@@ -163,14 +170,15 @@ fn look(variant: ButtonVariant, tone: Tone, palette: &Palette) -> Look {
   }
 }
 
-/// The ring around a button the keyboard is on: a shadow, so showing it moves nothing.
-fn focus_ring(color: Hsla) -> BoxShadow {
-  BoxShadow {
-    color,
-    offset: point(px(0.0), px(0.0)),
-    blur_radius: px(0.0),
-    spread_radius: px(RING_WIDTH),
-    inset: false,
+/// A selected button shows pressed, as the one that opened a menu does while it is open.
+impl gpui_base::Selectable for Button {
+  fn selected(mut self, selected: bool) -> Self {
+    self.selected = selected;
+    self
+  }
+
+  fn is_selected(&self) -> bool {
+    self.selected
   }
 }
 
@@ -186,7 +194,11 @@ impl RenderOnce for Button {
       .h(self.size.height())
       .px(self.size.padding_x())
       .rounded(radius)
-      .bg(look.background)
+      .bg(if self.selected {
+        look.pressed
+      } else {
+        look.background
+      })
       .text_color(look.text)
       .text_size(self.size.text().px())
       .font_weight(FontWeight::MEDIUM)
@@ -204,6 +216,7 @@ impl RenderOnce for Button {
       })
       .when_some(self.focus_handle, |this, handle| this.track_focus(&handle))
       .when_some(self.on_click, |this, on_click| this.on_click(on_click))
+      .when_some(self.tooltip, |this, tooltip| this.tooltip(tooltip.build()))
       .child(div().child(self.label))
   }
 }

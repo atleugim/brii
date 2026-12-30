@@ -14,13 +14,24 @@ code, assets or token values taken from it.
 [dependencies]
 brii = { git = "https://github.com/atleugim/brii" }
 gpui = "0.3.0"
+gpui-base = "1.2.0"
 ```
+
+Serve brii's icons, call `brii::init` once before the first window, and open each window on
+gpui-base's `Root`, which moves focus with Tab and hosts menus and other popups:
 
 ```rust
 use brii::{Button, ButtonVariant, Space, Theme, heading, stack};
 
-// Once, before the first window opens.
-brii::init(Theme::dark(), cx);
+gpui_platform::application()
+  .with_assets(brii::Assets)
+  .run(|cx| {
+    brii::init(Theme::dark(), cx);
+    cx.open_window(Default::default(), |window, cx| {
+      let view = cx.new(|cx| MyView::new(window, cx));
+      cx.new(|cx| gpui_base::Root::new(view, window, cx))
+    });
+  });
 
 // In a view's render.
 stack()
@@ -29,14 +40,19 @@ stack()
   .child(Button::new("save", "Save").variant(ButtonVariant::Primary))
 ```
 
+An app with its own asset source serves brii's icons by calling `brii::icons::load(path)` from it.
+Switch themes at any time with `brii::set_theme`.
+
 ## Components
 
 | Group | Components |
 |---|---|
 | Layout | `Frame`, `Stack`, `Divider` |
 | Typography | `Text`, `Paragraph`, `Heading` |
-| Actions | `Button` |
-| Feedback | `Badge` |
+| Actions | `Button`, `Link`, `Menu` |
+| Forms | `TextField`, `Checkbox`, `Switch`, `Select`, `Slider` |
+| Feedback | `Badge`, `Tooltip` |
+| Media | `Icon`, `Kbd` |
 
 ## Gallery
 
@@ -49,4 +65,5 @@ BRII_THEME=light cargo run --example gallery
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE). The icons are from [Lucide](https://lucide.dev), under the ISC license in
+[`assets/icons/LICENSE`](assets/icons/LICENSE).
