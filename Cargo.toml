@@ -1,0 +1,15 @@
+[package]
+name = "brii"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/atleugim/brii"
+description = "A design system for GPUI apps, built on gpui-base."
+publish = false
+
+[dependencies]
+gpui = "0.3.0"
+gpui-base = "1.2.0"
+
+[dev-dependencies]
+gpui_platform = { version = "0.3.0", features = ["font-kit"] }

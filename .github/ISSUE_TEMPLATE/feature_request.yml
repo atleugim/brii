@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest a component, a variant or a token for brii
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Use case
+      description: What screen or interaction are you trying to build that brii makes difficult or impossible?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How would you like brii to address this? Feel free to mention alternatives you have considered.
+    validations:
+      required: true
