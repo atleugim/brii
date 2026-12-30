@@ -129,7 +129,7 @@ impl RenderOnce for Menu {
       .collect();
     let first = enabled.iter().position(|enabled| *enabled);
     gpui_base::Popover::new(self.id)
-      .trigger(self.trigger)
+      .trigger(self.trigger.pressable())
       .when_some(first, |this, first| this.track_focus(&handles[first]))
       .content(move |_, _, cx| {
         let palette = *Theme::palette(cx);

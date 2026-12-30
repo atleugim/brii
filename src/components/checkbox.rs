@@ -9,11 +9,11 @@ use gpui::{
 use gpui_base::CheckboxState;
 
 use crate::components::focus::{DISABLED_OPACITY, focus_ring};
+use crate::components::text::readable;
 use crate::icons::{IconName, IconSize, icon};
 use crate::theme::Theme;
 use crate::tokens::{Radius, Space, TextSize};
 
-/// The side of the box.
 const BOX_SIZE: f32 = 16.0;
 
 type ChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
@@ -152,7 +152,7 @@ impl RenderOnce for Checkbox {
               .text_size(TextSize::Small.px())
               .line_height(TextSize::Small.line_height())
               .text_color(palette.text_secondary)
-              .child(details),
+              .child(readable("details", details)),
           )
         })
     });

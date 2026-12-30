@@ -11,7 +11,6 @@ use crate::components::focus::{DISABLED_OPACITY, focus_ring};
 use crate::theme::Theme;
 use crate::tokens::{Radius, Space, TextSize};
 
-/// The height of the bar and the side of the thumb.
 const BAR_HEIGHT: f32 = 4.0;
 const THUMB: f32 = 16.0;
 /// The height of the area that answers the pointer, taller than the bar so it is easy to hit.

@@ -106,6 +106,15 @@ impl Button {
     self
   }
 
+  /// Gives the button a click that does nothing when it has none, so assistive technology can
+  /// press it: GPUI then turns the press into the mouse press a popover opens on.
+  pub(crate) fn pressable(mut self) -> Self {
+    if self.on_click.is_none() {
+      self.on_click = Some(Box::new(|_, _, _| {}));
+    }
+    self
+  }
+
   pub fn on_click(
     mut self,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -211,9 +220,11 @@ impl RenderOnce for Button {
       .focus_visible(move |style| style.shadow(vec![focus_ring(ring)]))
       .disabled(self.disabled)
       .styles(|styles| styles.disabled(|style| style.opacity(DISABLED_OPACITY)))
-      .when_some(self.accessibility_label, |this, label| {
-        this.accessibility_label(label)
-      })
+      .accessibility_label(
+        self
+          .accessibility_label
+          .unwrap_or_else(|| self.label.clone()),
+      )
       .when_some(self.focus_handle, |this, handle| this.track_focus(&handle))
       .when_some(self.on_click, |this, on_click| this.on_click(on_click))
       .when_some(self.tooltip, |this, tooltip| this.tooltip(tooltip.build()))

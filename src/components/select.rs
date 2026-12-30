@@ -33,8 +33,8 @@ impl SelectOption {
 }
 
 /// A select. Its list opens on the picked option; Up, Down, Home and End move between options,
-/// Enter picks one, and Escape closes the list. Its value is the caller's: render the value [`Select::on_change`] reports back
-/// through [`Select::value`].
+/// Enter picks one, and Escape closes the list. Its value is the caller's: render the value
+/// [`Select::on_change`] reports back through [`Select::value`].
 ///
 /// ```ignore
 /// Select::new("theme")
@@ -117,7 +117,6 @@ impl RenderOnce for Select {
     let palette = *Theme::palette(cx);
     let handles = row_focus(&self.id, self.options.len(), window, cx);
     let enabled = vec![true; self.options.len()];
-    // The list opens on the picked option, or on the first one.
     let initial = self
       .options
       .iter()
@@ -245,6 +244,9 @@ impl RenderOnce for Trigger {
       .when_some(self.label, |this, label| this.accessibility_label(label))
       .track_focus(&focus_handle)
       .disabled(self.disabled)
+      // A click of its own lets assistive technology press the field: GPUI turns the press into
+      // the mouse press the list opens on.
+      .on_click(|_, _, _| {})
       .w_full()
       .h(self.size.height())
       .px(self.size.padding_x())

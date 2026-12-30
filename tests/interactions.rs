@@ -573,3 +573,45 @@ fn setting_the_theme_before_init_still_binds_the_keys(cx: &mut TestAppContext) {
   keys(cx, "escape");
   assert!(!shown(cx, 0usize), "Escape closes it");
 }
+
+#[gpui::test]
+fn a_menu_with_nothing_to_pick_still_closes_and_gives_focus_back(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    Menu::new("menu", Button::new("trigger", "File"))
+      .items([
+        MenuItem::action("Rename", |_, _| {}).disabled(true),
+        MenuItem::separator(),
+        MenuItem::action("Delete", |_, _| {}).disabled(true),
+      ])
+      .into_any_element()
+  });
+
+  keys(cx, "tab enter");
+  assert!(shown(cx, 0usize), "Enter opens the menu");
+  keys(cx, "down");
+  assert!(
+    !row_focused(cx, 0) && !row_focused(cx, 2),
+    "no disabled action takes focus"
+  );
+  keys(cx, "escape");
+  assert!(!shown(cx, 0usize), "Escape closes it");
+  assert_eq!(
+    element(cx, "trigger").focused(),
+    Some(true),
+    "focus goes back to the button"
+  );
+}
+
+#[gpui::test]
+fn a_button_is_named_by_its_label_unless_told_otherwise(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .flex()
+      .child(Button::new("save", "Save"))
+      .child(Button::new("more", "…").accessibility_label("More actions"))
+      .into_any_element()
+  });
+
+  assert!(by_role(cx, Role::Button, "Save").is_some());
+  assert!(by_role(cx, Role::Button, "More actions").is_some());
+}

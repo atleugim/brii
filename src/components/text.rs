@@ -1,8 +1,11 @@
 //! Text, Paragraph and Heading: every piece of text outside a control uses one of them.
 
+use std::hash::{Hash, Hasher};
+use std::panic::Location;
+
 use gpui::{
-  App, FontWeight, IntoElement, RenderOnce, Role, SharedString, StyleRefinement, Styled, Window,
-  div, prelude::*,
+  App, ElementId, FontWeight, IntoElement, RenderOnce, Role, SharedString, StyleRefinement, Styled,
+  Window, div, prelude::*,
 };
 
 use crate::macros::apply_style;
@@ -77,10 +80,39 @@ impl Look {
   }
 }
 
+/// What names a piece of text in the accessibility tree, which GPUI leaves text out of unless it
+/// has an id: where the code makes it and what it says, as GPUI's `text!` does. Two equal texts
+/// made at one place, as in a loop, need [`Text::id`] and its kin to tell them apart.
+#[track_caller]
+pub(crate) fn call_site_id(content: &SharedString) -> ElementId {
+  let location = Location::caller();
+  let mut hasher = std::hash::DefaultHasher::new();
+  (
+    location.file(),
+    location.line(),
+    location.column(),
+    content.as_ref(),
+  )
+    .hash(&mut hasher);
+  ElementId::NamedInteger("brii-text".into(), hasher.finish())
+}
+
+/// Text assistive technology can read, named by `id`.
+pub(crate) fn readable(id: impl Into<ElementId>, content: SharedString) -> gpui::Text {
+  gpui::Text::new(id.into(), content)
+}
+
 /// Builders shared by every text component.
 macro_rules! look_builders {
   ($name:ident) => {
     impl $name {
+      /// Names the text for assistive technology. Needed only when the same text is made at
+      /// the same place more than once, as in a loop: give each its own, such as its index.
+      pub fn id(mut self, id: impl Into<ElementId>) -> Self {
+        self.id = id.into();
+        self
+      }
+
       pub fn size(mut self, size: TextSize) -> Self {
         self.look.size = size;
         self
@@ -126,6 +158,7 @@ macro_rules! look_builders {
 /// A run of text inside a line, such as a label or a value.
 #[derive(IntoElement)]
 pub struct Text {
+  id: ElementId,
   content: SharedString,
   look: Look,
   style: StyleRefinement,
@@ -133,9 +166,12 @@ pub struct Text {
 
 look_builders!(Text);
 
+#[track_caller]
 pub fn text(content: impl Into<SharedString>) -> Text {
+  let content = content.into();
   Text {
-    content: content.into(),
+    id: call_site_id(&content),
+    content,
     look: Look::default(),
     style: StyleRefinement::default(),
   }
@@ -144,13 +180,14 @@ pub fn text(content: impl Into<SharedString>) -> Text {
 impl RenderOnce for Text {
   fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
     let element = self.look.apply(div(), cx);
-    apply_style(element, &self.style).child(self.content)
+    apply_style(element, &self.style).child(readable(self.id, self.content))
   }
 }
 
 /// A block of prose that wraps across lines.
 #[derive(IntoElement)]
 pub struct Paragraph {
+  id: ElementId,
   content: SharedString,
   look: Look,
   style: StyleRefinement,
@@ -158,9 +195,12 @@ pub struct Paragraph {
 
 look_builders!(Paragraph);
 
+#[track_caller]
 pub fn paragraph(content: impl Into<SharedString>) -> Paragraph {
+  let content = content.into();
   Paragraph {
-    content: content.into(),
+    id: call_site_id(&content),
+    content,
     look: Look::default(),
     style: StyleRefinement::default(),
   }
@@ -169,7 +209,7 @@ pub fn paragraph(content: impl Into<SharedString>) -> Paragraph {
 impl RenderOnce for Paragraph {
   fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
     let element = self.look.apply(div().w_full().whitespace_normal(), cx);
-    apply_style(element, &self.style).child(self.content)
+    apply_style(element, &self.style).child(readable(self.id, self.content))
   }
 }
 
@@ -198,6 +238,7 @@ impl HeadingLevel {
 /// The name of a screen or of a part of it. It is announced as a heading to assistive technology.
 #[derive(IntoElement)]
 pub struct Heading {
+  id: ElementId,
   content: SharedString,
   look: Look,
   style: StyleRefinement,
@@ -206,9 +247,12 @@ pub struct Heading {
 look_builders!(Heading);
 
 /// A [`Heading`] at the [`HeadingLevel::Section`] level.
+#[track_caller]
 pub fn heading(content: impl Into<SharedString>) -> Heading {
+  let content = content.into();
   Heading {
-    content: content.into(),
+    id: call_site_id(&content),
+    content,
     look: Look {
       size: HeadingLevel::Section.size(),
       weight: TextWeight::Semibold,
@@ -226,9 +270,7 @@ impl Heading {
 
 impl RenderOnce for Heading {
   fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-    // Accessibility roles need a stateful element; the text names it, as headings rarely repeat
-    // inside one parent.
-    let element = self.look.apply(div().id(self.content.clone()), cx);
+    let element = self.look.apply(div().id(self.id), cx);
     apply_style(element, &self.style)
       .role(Role::Heading)
       .aria_label(self.content.clone())

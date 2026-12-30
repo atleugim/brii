@@ -12,9 +12,7 @@ use crate::icons::{IconName, IconSize, icon};
 use crate::theme::{Palette, Theme};
 use crate::tokens::{Radius, Space, TextSize};
 
-/// The height of a row.
 const ROW_HEIGHT: f32 = 28.0;
-/// The narrowest a list is.
 const MIN_WIDTH: f32 = 180.0;
 /// The tallest a list is before it scrolls.
 const MAX_HEIGHT: f32 = 320.0;
@@ -89,7 +87,6 @@ pub(crate) fn arrow_keys(
   }
 }
 
-/// A line between two groups of rows.
 pub(crate) fn separator(palette: &Palette) -> AnyElement {
   div()
     .my(Space::Small400.px())
@@ -99,7 +96,6 @@ pub(crate) fn separator(palette: &Palette) -> AnyElement {
     .into_any_element()
 }
 
-/// What a row runs when it is picked.
 pub(crate) type RowHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// One row: an optional leading icon, the label, and something at the end.

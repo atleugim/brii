@@ -15,6 +15,7 @@ code, assets or token values taken from it.
 brii = { git = "https://github.com/atleugim/brii" }
 gpui = "0.3.0"
 gpui-base = "1.2.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit"] }
 ```
 
 Serve brii's icons, call `brii::init` once before the first window, and open each window on
@@ -27,10 +28,11 @@ gpui_platform::application()
   .with_assets(brii::Assets)
   .run(|cx| {
     brii::init(Theme::dark(), cx);
-    cx.open_window(Default::default(), |window, cx| {
+    let opened = cx.open_window(Default::default(), |window, cx| {
       let view = cx.new(|cx| MyView::new(window, cx));
       cx.new(|cx| gpui_base::Root::new(view, window, cx))
     });
+    cx.spawn(async move |_| opened.await.expect("the window opens")).detach();
   });
 
 // In a view's render.

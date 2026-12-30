@@ -7,6 +7,7 @@ use gpui::{
 use gpui_base::input::{Input, InputAccessibility, InputState};
 
 use crate::components::focus::{DISABLED_OPACITY, focus_ring};
+use crate::components::text::readable;
 use crate::icons::{IconName, IconSize, icon};
 use crate::theme::Theme;
 use crate::tokens::{ControlSize, Space, TextSize};
@@ -163,15 +164,17 @@ impl RenderOnce for TextField {
       })
       .child(div().flex_1().min_w_0().child(Input::new(&state)));
 
-    let note = |text: SharedString, color| {
+    let note = |id: &'static str, text: SharedString, color| {
       div()
         .text_size(TextSize::Small.px())
         .line_height(TextSize::Small.line_height())
         .text_color(color)
-        .child(text)
+        .child(readable(id, text))
     };
 
+    // An id of its own, so the notes of two fields saying the same are told apart.
     div()
+      .id(("brii-text-field-root", state.entity_id()))
       .flex()
       .flex_col()
       .gap(Space::Small400.px())
@@ -197,11 +200,11 @@ impl RenderOnce for TextField {
                 .size(IconSize::Small)
                 .color(palette.critical.text),
             )
-            .child(note(error, palette.critical.text)),
+            .child(note("error", error, palette.critical.text)),
         )
       })
       .when_some(self.details, |this, details| {
-        this.child(note(details, palette.text_secondary))
+        this.child(note("details", details, palette.text_secondary))
       })
   }
 }
