@@ -26,7 +26,7 @@ use crate::tokens::{ControlSize, Space, TextSize};
 /// The field owns the state's accessibility: it announces the editor as a text input with the
 /// field's label (or the placeholder when there is none), and keeps a masked value to itself.
 /// Set an id for UI tests with [`TextField::accessibility_id`], not on the state. The details and
-/// the error are shown but not yet announced: gpui-base has no way to describe an editor.
+/// the error are shown but not announced: gpui-base has no way to describe an editor.
 #[derive(IntoElement)]
 pub struct TextField {
   state: Entity<InputState>,

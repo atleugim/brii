@@ -131,7 +131,11 @@ impl RenderOnce for Select {
       id: (self.id.clone(), "trigger").into(),
       text: picked.clone().unwrap_or_else(|| self.placeholder.clone()),
       placeholder: picked.is_none(),
-      label: self.label.clone(),
+      // Without a label, the placeholder names the field, as it does a text field.
+      name: self
+        .label
+        .clone()
+        .unwrap_or_else(|| self.placeholder.clone()),
       size: self.size,
       disabled: self.disabled,
       open: false,
@@ -206,7 +210,7 @@ struct Trigger {
   id: ElementId,
   text: SharedString,
   placeholder: bool,
-  label: Option<SharedString>,
+  name: SharedString,
   size: ControlSize,
   disabled: bool,
   open: bool,
@@ -241,7 +245,8 @@ impl RenderOnce for Trigger {
     gpui_base::Button::new(self.id)
       .role(Role::ComboBox)
       .aria_expanded(self.open)
-      .when_some(self.label, |this, label| this.accessibility_label(label))
+      .accessibility_label(self.name)
+      .aria_value(self.text.clone())
       .track_focus(&focus_handle)
       .disabled(self.disabled)
       // A click of its own lets assistive technology press the field: GPUI turns the press into

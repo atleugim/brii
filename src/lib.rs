@@ -30,6 +30,5 @@ pub use icons::{Assets, Icon, IconName, IconSize, icon};
 pub use theme::{Appearance, Palette, Theme, ToneColors, init, set_theme};
 pub use tokens::{ControlSize, Radius, Space, TextSize, Tone};
 
-// The states the stateful controls are built around, from `gpui-base`.
 pub use gpui_base::input::{InputEvent, InputState};
 pub use gpui_base::slider::{SliderEvent, SliderState, SliderValue};

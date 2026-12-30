@@ -639,3 +639,34 @@ fn equal_texts_from_one_helper_all_reach_assistive_technology(cx: &mut TestAppCo
   cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
   draw(cx);
 }
+
+#[gpui::test]
+fn a_select_tells_assistive_technology_what_is_picked(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .flex()
+      .flex_col()
+      .child(
+        Select::new("language")
+          .label("Language")
+          .options([SelectOption::new("en", "English")])
+          .value(Some("en")),
+      )
+      .child(
+        Select::new("theme")
+          .placeholder("Choose a theme")
+          .options([SelectOption::new("dark", "Dark")]),
+      )
+      .into_any_element()
+  });
+
+  let language = by_role(cx, Role::ComboBox, "Language").expect("the labelled select");
+  assert_eq!(
+    language.value(),
+    Some("English"),
+    "the picked option is its value"
+  );
+  let theme = by_role(cx, Role::ComboBox, "Choose a theme")
+    .expect("without a label, the placeholder names the select");
+  assert_eq!(theme.value(), Some("Choose a theme"));
+}
