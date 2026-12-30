@@ -127,11 +127,17 @@ impl Theme {
 /// first window opens: it also sets up `gpui-base`, whose controls bind their keys then. Switch
 /// themes later with [`set_theme`].
 pub fn init(theme: Theme, cx: &mut App) {
-  if !cx.has_global::<Theme>() {
+  if !cx.has_global::<BaseReady>() {
     gpui_base::init(cx);
+    cx.set_global(BaseReady);
   }
   set_theme(theme, cx);
 }
+
+/// Marks that `gpui-base` was set up, apart from the theme: [`set_theme`] may run first.
+struct BaseReady;
+
+impl Global for BaseReady {}
 
 /// Makes `theme` the one every component draws with, and hands its colors to `gpui-base`'s
 /// controls. Open windows redraw with it.

@@ -1,8 +1,10 @@
 //! The surface and the rows a menu and a select open: shared so they look the same.
 
+use std::rc::Rc;
+
 use gpui::{
-  AnyElement, App, ClickEvent, ElementId, Hsla, IntoElement, Role, SharedString, Window, div,
-  prelude::*, px,
+  AnyElement, App, ClickEvent, ElementId, FocusHandle, Hsla, IntoElement, KeyDownEvent, Role,
+  SharedString, Window, div, prelude::*, px,
 };
 
 use crate::components::focus::DISABLED_OPACITY;
@@ -42,6 +44,51 @@ pub(crate) fn surface(id: impl Into<ElementId>, cx: &App) -> gpui::Stateful<gpui
     }])
 }
 
+/// One focus handle per row of the list `id`, kept across frames, so the arrow keys can move
+/// between rows and the list can open on the right one.
+pub(crate) fn row_focus(
+  id: &ElementId,
+  len: usize,
+  window: &mut Window,
+  cx: &mut App,
+) -> Rc<Vec<FocusHandle>> {
+  let state = window.use_keyed_state((id.clone(), "rows"), cx, |_, _| {
+    Rc::new(Vec::<FocusHandle>::new())
+  });
+  if state.read(cx).len() != len {
+    let handles = Rc::new((0..len).map(|_| cx.focus_handle()).collect::<Vec<_>>());
+    state.update(cx, |state, _| *state = handles);
+  }
+  state.read(cx).clone()
+}
+
+/// Moves focus between the rows that `enabled` allows: Up and Down step, wrapping at the ends,
+/// and Home and End jump to the first and the last.
+pub(crate) fn arrow_keys(
+  handles: Rc<Vec<FocusHandle>>,
+  enabled: Vec<bool>,
+) -> impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static {
+  move |event, window, cx| {
+    if event.keystroke.modifiers.modified() {
+      return;
+    }
+    let len = handles.len();
+    let usable = |index: &usize| enabled.get(*index).copied().unwrap_or(false);
+    let current = handles.iter().position(|handle| handle.is_focused(window));
+    let target = match (event.keystroke.key.as_str(), current) {
+      ("down", Some(at)) => (at + 1..len).chain(0..=at).find(usable),
+      ("up", Some(at)) => (0..at).rev().chain((at..len).rev()).find(usable),
+      ("down" | "home", None) | ("home", Some(_)) => (0..len).find(usable),
+      ("up" | "end", None) | ("end", Some(_)) => (0..len).rev().find(usable),
+      _ => return,
+    };
+    if let Some(target) = target {
+      handles[target].focus(window, cx);
+    }
+    cx.stop_propagation();
+  }
+}
+
 /// A line between two groups of rows.
 pub(crate) fn separator(palette: &Palette) -> AnyElement {
   div()
@@ -65,6 +112,7 @@ pub(crate) struct Row {
   pub trailing: Option<AnyElement>,
   pub selected: bool,
   pub disabled: bool,
+  pub focus: FocusHandle,
   pub on_click: RowHandler,
 }
 
@@ -76,6 +124,7 @@ impl Row {
     gpui_base::Button::new(self.id)
       .role(self.role)
       .accessibility_label(self.label.clone())
+      .track_focus(&self.focus)
       .disabled(self.disabled)
       .on_click(self.on_click)
       .w_full()

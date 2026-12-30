@@ -476,3 +476,100 @@ fn the_controls_are_labelled_for_assistive_technology(cx: &mut TestAppContext) {
   assert!(by_role(cx, Role::CheckBox, "Notifications").is_some());
   assert!(by_role(cx, Role::Switch, "Dark mode").is_some());
 }
+
+/// Presses and lets go of `key`, as a real keyboard does: a focused button clicks on the way up.
+fn press(cx: &mut VisualTestContext, key: &str) {
+  let keystroke =
+    cx.update(|_, cx| gpui::Keystroke::parse_with_os(key, cx.platform_info().os).expect("a key"));
+  cx.simulate_event(gpui::KeyDownEvent {
+    keystroke: keystroke.clone(),
+    is_held: false,
+    prefer_character_input: false,
+  });
+  cx.simulate_event(gpui::KeyUpEvent { keystroke });
+  draw(cx);
+}
+
+/// Whether the row at `index` of the open list has focus.
+fn row_focused(cx: &mut VisualTestContext, index: usize) -> bool {
+  element(cx, index).focused() == Some(true)
+}
+
+#[gpui::test]
+fn the_arrow_keys_move_through_a_menu_skipping_what_cannot_be_picked(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let (rename, delete) = (log.clone(), log.clone());
+    Menu::new("menu", Button::new("trigger", "File"))
+      .items([
+        MenuItem::action("Rename", move |_, _| note(&rename, "rename")),
+        MenuItem::separator(),
+        MenuItem::action("Archive", |_, _| {}).disabled(true),
+        MenuItem::action("Delete", move |_, _| note(&delete, "delete")),
+      ])
+      .into_any_element()
+  });
+
+  keys(cx, "tab enter");
+  assert!(row_focused(cx, 0), "the menu opens on its first action");
+  keys(cx, "down");
+  assert!(
+    row_focused(cx, 3),
+    "Down skips the separator and the disabled action"
+  );
+  keys(cx, "down");
+  assert!(row_focused(cx, 0), "Down wraps to the top");
+  keys(cx, "up");
+  assert!(row_focused(cx, 3), "Up wraps to the bottom");
+  keys(cx, "home");
+  assert!(row_focused(cx, 0), "Home goes to the first action");
+  keys(cx, "end");
+  press(cx, "enter");
+
+  assert_eq!(logged(&log), ["delete"], "Enter runs the focused action");
+  assert!(!shown(cx, 0usize), "and closes the menu");
+}
+
+#[gpui::test]
+fn a_select_opens_on_the_picked_option_and_the_arrow_keys_move_through_it(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    Select::new("language")
+      .label("Language")
+      .options([
+        SelectOption::new("en", "English"),
+        SelectOption::new("es", "Español"),
+        SelectOption::new("fr", "Français"),
+      ])
+      .value(Some("es"))
+      .on_change(move |value, _, _| note(&log, value.to_string()))
+      .into_any_element()
+  });
+
+  keys(cx, "tab enter");
+  assert!(row_focused(cx, 1), "the list opens on the picked option");
+  keys(cx, "down");
+  assert!(row_focused(cx, 2));
+  keys(cx, "down");
+  assert!(row_focused(cx, 0), "Down wraps to the top");
+  keys(cx, "end");
+  assert!(row_focused(cx, 2), "End goes to the last option");
+  press(cx, "enter");
+
+  assert_eq!(logged(&log), ["fr"], "Enter picks the focused option");
+  assert!(!shown(cx, 0usize), "and closes the list");
+}
+
+#[gpui::test]
+fn setting_the_theme_before_init_still_binds_the_keys(cx: &mut TestAppContext) {
+  cx.update(|cx| brii::set_theme(Theme::dark(), cx));
+  let (cx, _, _) = open(cx, |_, _, _| {
+    Menu::new("menu", Button::new("trigger", "File"))
+      .items([MenuItem::action("Rename", |_, _| {})])
+      .into_any_element()
+  });
+
+  keys(cx, "tab enter");
+  assert!(shown(cx, 0usize), "Enter opens the menu");
+  keys(cx, "escape");
+  assert!(!shown(cx, 0usize), "Escape closes it");
+}

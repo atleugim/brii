@@ -5,7 +5,7 @@ use std::rc::Rc;
 use gpui::{App, ElementId, IntoElement, RenderOnce, Role, SharedString, Window, div, prelude::*};
 
 use crate::components::button::Button;
-use crate::components::popup_list::{Row, separator, surface};
+use crate::components::popup_list::{Row, arrow_keys, row_focus, separator, surface};
 use crate::icons::IconName;
 use crate::theme::Theme;
 use crate::tokens::{TextSize, Tone};
@@ -77,8 +77,9 @@ impl MenuItem {
   }
 }
 
-/// A [`Button`] that opens a list of actions under it. Escape or a click outside closes it, and
-/// focus goes back to the button.
+/// A [`Button`] that opens a list of actions under it, with focus on the first one. Up, Down,
+/// Home and End move between the actions; Escape or a click outside closes it, and focus goes
+/// back to the button.
 ///
 /// ```ignore
 /// Menu::new("file", Button::new("file-button", "File")).items([
@@ -110,11 +111,26 @@ impl Menu {
 }
 
 impl RenderOnce for Menu {
-  fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+  fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let id = self.id.clone();
     let items = self.items;
+    let handles = row_focus(&id, items.len(), window, cx);
+    let enabled: Vec<bool> = items
+      .iter()
+      .map(|item| {
+        matches!(
+          item,
+          MenuItem::Action {
+            disabled: false,
+            ..
+          }
+        )
+      })
+      .collect();
+    let first = enabled.iter().position(|enabled| *enabled);
     gpui_base::Popover::new(self.id)
       .trigger(self.trigger)
+      .when_some(first, |this, first| this.track_focus(&handles[first]))
       .content(move |_, _, cx| {
         let palette = *Theme::palette(cx);
         let popover = cx.entity();
@@ -132,6 +148,7 @@ impl RenderOnce for Menu {
               on_select,
             } => {
               let popover = popover.clone();
+              let focus = handles[index].clone();
               let color = (tone != Tone::Neutral).then(|| palette.tone(tone).text);
               Row {
                 id: ElementId::from(index),
@@ -148,6 +165,7 @@ impl RenderOnce for Menu {
                 }),
                 selected: false,
                 disabled,
+                focus,
                 on_click: Box::new(move |_, window, cx| {
                   popover.update(cx, |popover, cx| popover.dismiss(window, cx));
                   on_select(window, cx);
@@ -158,6 +176,7 @@ impl RenderOnce for Menu {
           });
         surface((id.clone(), "menu"), cx)
           .role(Role::Menu)
+          .on_key_down(arrow_keys(handles.clone(), enabled.clone()))
           .children(rows)
       })
   }

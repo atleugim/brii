@@ -9,7 +9,7 @@ use gpui_base::Selectable;
 
 use crate::components::checkbox::focus_visible;
 use crate::components::focus::{DISABLED_OPACITY, focus_ring};
-use crate::components::popup_list::{Row, surface};
+use crate::components::popup_list::{Row, arrow_keys, row_focus, surface};
 use crate::icons::{IconName, IconSize, icon};
 use crate::theme::Theme;
 use crate::tokens::{ControlSize, Space, TextSize};
@@ -32,7 +32,8 @@ impl SelectOption {
   }
 }
 
-/// A select. Its value is the caller's: render the value [`Select::on_change`] reports back
+/// A select. Its list opens on the picked option; Up, Down, Home and End move between options,
+/// Enter picks one, and Escape closes the list. Its value is the caller's: render the value [`Select::on_change`] reports back
 /// through [`Select::value`].
 ///
 /// ```ignore
@@ -112,8 +113,16 @@ impl Select {
 }
 
 impl RenderOnce for Select {
-  fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+  fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let palette = *Theme::palette(cx);
+    let handles = row_focus(&self.id, self.options.len(), window, cx);
+    let enabled = vec![true; self.options.len()];
+    // The list opens on the picked option, or on the first one.
+    let initial = self
+      .options
+      .iter()
+      .position(|option| Some(&option.value) == self.value.as_ref())
+      .or((!self.options.is_empty()).then_some(0));
     let picked = self
       .options
       .iter()
@@ -135,6 +144,7 @@ impl RenderOnce for Select {
     let on_change = self.on_change;
     let popover = gpui_base::Popover::new(self.id)
       .trigger(trigger)
+      .when_some(initial, |this, initial| this.track_focus(&handles[initial]))
       .content(move |_, _, cx| {
         let palette = *Theme::palette(cx);
         let popover = cx.entity();
@@ -142,6 +152,7 @@ impl RenderOnce for Select {
           let selected = Some(&option.value) == value.as_ref();
           let popover = popover.clone();
           let on_change = on_change.clone();
+          let focus = handles[index].clone();
           Row {
             id: ElementId::from(index),
             role: Role::ListBoxOption,
@@ -156,6 +167,7 @@ impl RenderOnce for Select {
             }),
             selected,
             disabled: false,
+            focus,
             on_click: Box::new(move |_, window, cx| {
               popover.update(cx, |popover, cx| popover.dismiss(window, cx));
               if let Some(on_change) = &on_change {
@@ -167,6 +179,7 @@ impl RenderOnce for Select {
         });
         surface((id.clone(), "options"), cx)
           .role(Role::ListBox)
+          .on_key_down(arrow_keys(handles.clone(), enabled.clone()))
           .children(rows)
       });
 
