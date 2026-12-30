@@ -7,7 +7,7 @@ use gpui::{
 use gpui_base::input::{Input, InputAccessibility, InputState};
 
 use crate::components::focus::{DISABLED_OPACITY, focus_ring};
-use crate::components::text::readable;
+use crate::components::text::readable_once;
 use crate::icons::{IconName, IconSize, icon};
 use crate::theme::Theme;
 use crate::tokens::{ControlSize, Space, TextSize};
@@ -169,7 +169,7 @@ impl RenderOnce for TextField {
         .text_size(TextSize::Small.px())
         .line_height(TextSize::Small.line_height())
         .text_color(color)
-        .child(readable(id, text))
+        .child(readable_once(id, text))
     };
 
     // An id of its own, so the notes of two fields saying the same are told apart.

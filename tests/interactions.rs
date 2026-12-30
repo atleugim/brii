@@ -57,7 +57,6 @@ fn open(
   (cx, log, harness)
 }
 
-/// Writes `entry` to the log.
 fn note(log: &Log, entry: impl Into<String>) {
   log.borrow_mut().push(entry.into());
 }
@@ -90,7 +89,6 @@ fn click_at(cx: &mut VisualTestContext, element: &ElementSnapshot) {
   draw(cx);
 }
 
-/// Clicks the middle of the element with `id`.
 fn click(cx: &mut VisualTestContext, id: impl Into<ElementId>) {
   let element = element(cx, id);
   click_at(cx, &element);
@@ -101,7 +99,6 @@ fn keys(cx: &mut VisualTestContext, keystrokes: &str) {
   draw(cx);
 }
 
-/// Whether an element with `id` is drawn.
 fn shown(cx: &mut VisualTestContext, id: impl Into<ElementId>) -> bool {
   draw(cx);
   let id = id.into();
@@ -614,4 +611,31 @@ fn a_button_is_named_by_its_label_unless_told_otherwise(cx: &mut TestAppContext)
 
   assert!(by_role(cx, Role::Button, "Save").is_some());
   assert!(by_role(cx, Role::Button, "More actions").is_some());
+}
+
+/// A row an app builds in a helper, so every text in it is made at the same place.
+fn price_row(price: &'static str) -> impl IntoElement {
+  div()
+    .flex()
+    .child(brii::text(price))
+    .child(brii::badge("Active"))
+    .child(brii::kbd(["⌘", "K"]))
+    .child(brii::paragraph(price))
+    .child(brii::heading(price))
+}
+
+#[gpui::test]
+fn equal_texts_from_one_helper_all_reach_assistive_technology(cx: &mut TestAppContext) {
+  let (cx, _, harness) = open(cx, |_, _, _| {
+    div()
+      .flex()
+      .flex_col()
+      .children(["$0", "$0", "$0"].map(price_row))
+      .into_any_element()
+  });
+  cx.simulate_accessibility_activation();
+  draw(cx);
+  // Drawn again, as after any change: each text keeps its own node.
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  draw(cx);
 }

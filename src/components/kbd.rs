@@ -4,7 +4,7 @@ use gpui::{
   App, ElementId, IntoElement, RenderOnce, Role, SharedString, Window, div, prelude::*, px,
 };
 
-use crate::components::text::call_site_id;
+use crate::components::text::{call_site_id, unique_id};
 
 use crate::theme::Theme;
 use crate::tokens::{Radius, Space, TextSize};
@@ -27,8 +27,8 @@ pub fn kbd<K: Into<SharedString>>(keys: impl IntoIterator<Item = K>) -> Kbd {
 }
 
 impl Kbd {
-  /// Names the shortcut for assistive technology. Needed only when the same shortcut is made at
-  /// the same place more than once, as in a loop: give each its own, such as its index.
+  /// Names the shortcut for assistive technology. Equal shortcuts made at one place are told
+  /// apart already; an id of its own keeps a shortcut's name when the ones before it come and go.
   pub fn id(mut self, id: impl Into<ElementId>) -> Self {
     self.id = id.into();
     self
@@ -36,11 +36,11 @@ impl Kbd {
 }
 
 impl RenderOnce for Kbd {
-  fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+  fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let palette = *Theme::palette(cx);
     let label: SharedString = self.keys.join(" ").into();
     div()
-      .id(self.id)
+      .id(unique_id(self.id, window, cx))
       .role(Role::Label)
       .aria_label(label)
       .flex()

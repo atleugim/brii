@@ -9,7 +9,7 @@ use gpui::{
 use gpui_base::CheckboxState;
 
 use crate::components::focus::{DISABLED_OPACITY, focus_ring};
-use crate::components::text::readable;
+use crate::components::text::readable_once;
 use crate::icons::{IconName, IconSize, icon};
 use crate::theme::Theme;
 use crate::tokens::{Radius, Space, TextSize};
@@ -152,7 +152,7 @@ impl RenderOnce for Checkbox {
               .text_size(TextSize::Small.px())
               .line_height(TextSize::Small.line_height())
               .text_color(palette.text_secondary)
-              .child(readable("details", details)),
+              .child(readable_once("details", details)),
           )
         })
     });

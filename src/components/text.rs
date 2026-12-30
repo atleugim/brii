@@ -1,5 +1,7 @@
 //! Text, Paragraph and Heading: every piece of text outside a control uses one of them.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::panic::Location;
 
@@ -81,8 +83,8 @@ impl Look {
 }
 
 /// What names a piece of text in the accessibility tree, which GPUI leaves text out of unless it
-/// has an id: where the code makes it and what it says, as GPUI's `text!` does. Two equal texts
-/// made at one place, as in a loop, need [`Text::id`] and its kin to tell them apart.
+/// has an id: where the code makes it and what it says, as GPUI's `text!` does. Equal texts made
+/// at one place, as in a loop or a helper, are told apart by [`unique_id`] as they draw.
 #[track_caller]
 pub(crate) fn call_site_id(content: &SharedString) -> ElementId {
   let location = Location::caller();
@@ -97,17 +99,63 @@ pub(crate) fn call_site_id(content: &SharedString) -> ElementId {
   ElementId::NamedInteger("brii-text".into(), hasher.finish())
 }
 
-/// Text assistive technology can read, named by `id`.
-pub(crate) fn readable(id: impl Into<ElementId>, content: SharedString) -> gpui::Text {
+thread_local! {
+  /// Per window, how many times each id path was taken during the draw under way.
+  static TAKEN: RefCell<HashMap<gpui::WindowId, HashMap<u64, u32>>> = RefCell::default();
+}
+
+/// `id`, or `id` with the number of times it was already taken at this place in the tree during
+/// this draw. GPUI names an accessibility node by its id path, and drops or, in debug builds,
+/// panics on a second node of the same name; numbering repeats in drawing order keeps every
+/// copy, and keeps each one's name from one draw to the next. The count is cleared once the draw
+/// is over, as deferred work runs only after it.
+pub(crate) fn unique_id(id: ElementId, window: &mut Window, cx: &mut App) -> ElementId {
+  let path = window.with_global_id(id.clone(), |global_id, _| {
+    let mut hasher = std::hash::DefaultHasher::new();
+    global_id.hash(&mut hasher);
+    hasher.finish()
+  });
+  let window_id = window.window_handle().window_id();
+  let (taken, first_this_draw) = TAKEN.with(|taken| {
+    let mut taken = taken.borrow_mut();
+    let first = !taken.contains_key(&window_id);
+    let count = taken.entry(window_id).or_default().entry(path).or_default();
+    let before = *count;
+    *count += 1;
+    (before, first)
+  });
+  if first_this_draw {
+    cx.defer(move |_| TAKEN.with(|taken| _ = taken.borrow_mut().remove(&window_id)));
+  }
+  if taken == 0 {
+    id
+  } else {
+    ElementId::NamedChild(std::sync::Arc::new(id), taken.to_string().into())
+  }
+}
+
+/// Text assistive technology can read, named by an `id` that is the only one in its place, such as
+/// a control's own details.
+pub(crate) fn readable_once(id: &'static str, content: SharedString) -> gpui::Text {
   gpui::Text::new(id.into(), content)
+}
+
+/// Text assistive technology can read, named by `id`.
+pub(crate) fn readable(
+  id: impl Into<ElementId>,
+  content: SharedString,
+  window: &mut Window,
+  cx: &mut App,
+) -> gpui::Text {
+  gpui::Text::new(unique_id(id.into(), window, cx), content)
 }
 
 /// Builders shared by every text component.
 macro_rules! look_builders {
   ($name:ident) => {
     impl $name {
-      /// Names the text for assistive technology. Needed only when the same text is made at
-      /// the same place more than once, as in a loop: give each its own, such as its index.
+      /// Names the text for assistive technology. Equal texts made at one place are told apart
+      /// already; an id of its own keeps a text's name when the ones before it come and go.
       pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
         self
@@ -178,9 +226,9 @@ pub fn text(content: impl Into<SharedString>) -> Text {
 }
 
 impl RenderOnce for Text {
-  fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+  fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let element = self.look.apply(div(), cx);
-    apply_style(element, &self.style).child(readable(self.id, self.content))
+    apply_style(element, &self.style).child(readable(self.id, self.content, window, cx))
   }
 }
 
@@ -207,9 +255,9 @@ pub fn paragraph(content: impl Into<SharedString>) -> Paragraph {
 }
 
 impl RenderOnce for Paragraph {
-  fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+  fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let element = self.look.apply(div().w_full().whitespace_normal(), cx);
-    apply_style(element, &self.style).child(readable(self.id, self.content))
+    apply_style(element, &self.style).child(readable(self.id, self.content, window, cx))
   }
 }
 
@@ -269,8 +317,9 @@ impl Heading {
 }
 
 impl RenderOnce for Heading {
-  fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-    let element = self.look.apply(div().id(self.id), cx);
+  fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let id = unique_id(self.id, window, cx);
+    let element = self.look.apply(div().id(id), cx);
     apply_style(element, &self.style)
       .role(Role::Heading)
       .aria_label(self.content.clone())

@@ -30,8 +30,8 @@ pub fn badge(label: impl Into<SharedString>) -> Badge {
 }
 
 impl Badge {
-  /// Names the badge for assistive technology. Needed only when the same badge is made at the
-  /// same place more than once, as in a loop: give each its own, such as its index.
+  /// Names the badge for assistive technology. Equal badges made at one place are told apart
+  /// already; an id of its own keeps a badge's name when the ones before it come and go.
   pub fn id(mut self, id: impl Into<ElementId>) -> Self {
     self.id = id.into();
     self
@@ -49,7 +49,7 @@ impl Badge {
 }
 
 impl RenderOnce for Badge {
-  fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+  fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let colors = Theme::palette(cx).tone(self.tone);
     let (background, text) = if self.strong {
       (colors.fill, colors.on_fill)
@@ -67,6 +67,6 @@ impl RenderOnce for Badge {
       .text_color(text)
       .text_size(TextSize::XSmall.px())
       .font_weight(FontWeight::MEDIUM)
-      .child(readable(self.id, self.label))
+      .child(readable(self.id, self.label, window, cx))
   }
 }
