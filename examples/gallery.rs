@@ -117,11 +117,7 @@ impl Render for Gallery {
                   .label("Email")
                   .error(email_error),
               )
-              .child(
-                TextField::new(&self.search)
-                  .prefix(IconName::Search)
-                  .size(ControlSize::Small),
-              ),
+              .child(TextField::new(&self.search).prefix(IconName::Search)),
           ))
           .child(section(
             "Selection",
