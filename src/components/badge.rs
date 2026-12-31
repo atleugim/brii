@@ -1,7 +1,10 @@
 //! Badge: a short label that gives something a status or a category.
 
-use gpui::{App, FontWeight, IntoElement, RenderOnce, SharedString, Window, div, prelude::*, px};
+use gpui::{
+  App, ElementId, FontWeight, IntoElement, RenderOnce, SharedString, Window, div, prelude::*, px,
+};
 
+use crate::components::text::{call_site_id, readable};
 use crate::theme::Theme;
 use crate::tokens::{Radius, Space, TextSize, Tone};
 
@@ -9,20 +12,31 @@ use crate::tokens::{Radius, Space, TextSize, Tone};
 /// the one that must catch the eye.
 #[derive(IntoElement)]
 pub struct Badge {
+  id: ElementId,
   label: SharedString,
   tone: Tone,
   strong: bool,
 }
 
+#[track_caller]
 pub fn badge(label: impl Into<SharedString>) -> Badge {
+  let label = label.into();
   Badge {
-    label: label.into(),
+    id: call_site_id(&label),
+    label,
     tone: Tone::Neutral,
     strong: false,
   }
 }
 
 impl Badge {
+  /// Names the badge for assistive technology. Equal badges made at one place are told apart
+  /// already; an id of its own keeps a badge's name when the ones before it come and go.
+  pub fn id(mut self, id: impl Into<ElementId>) -> Self {
+    self.id = id.into();
+    self
+  }
+
   pub fn tone(mut self, tone: Tone) -> Self {
     self.tone = tone;
     self
@@ -35,7 +49,7 @@ impl Badge {
 }
 
 impl RenderOnce for Badge {
-  fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+  fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let colors = Theme::palette(cx).tone(self.tone);
     let (background, text) = if self.strong {
       (colors.fill, colors.on_fill)
@@ -53,6 +67,6 @@ impl RenderOnce for Badge {
       .text_color(text)
       .text_size(TextSize::XSmall.px())
       .font_weight(FontWeight::MEDIUM)
-      .child(self.label)
+      .child(readable(self.id, self.label, window, cx))
   }
 }

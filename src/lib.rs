@@ -21,9 +21,14 @@
 mod macros;
 
 pub mod components;
+pub mod icons;
 pub mod theme;
 pub mod tokens;
 
 pub use components::*;
-pub use theme::{Appearance, Palette, Theme, ToneColors, init};
+pub use icons::{Assets, Icon, IconName, IconSize, icon};
+pub use theme::{Appearance, Palette, Theme, ToneColors, init, set_theme};
 pub use tokens::{ControlSize, Radius, Space, TextSize, Tone};
+
+pub use gpui_base::input::{InputEvent, InputState};
+pub use gpui_base::slider::{SliderEvent, SliderState, SliderValue};
