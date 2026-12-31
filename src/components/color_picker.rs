@@ -69,6 +69,22 @@ impl ColorPicker {
 }
 
 /// `color` as `#RRGGBB`.
+/// Closes the panel without a pick: drops a color typed but not applied, and shows the applied
+/// one in the hex field again, since `clear_preview` leaves alone text that never parsed, such
+/// as "#12".
+fn cancel(state: &Entity<ColorPickerState>, window: &mut Window, cx: &mut App) {
+  state.update(cx, |state, cx| {
+    state.clear_preview(window, cx);
+    state.set_open(false, cx);
+  });
+  let (value, field) = {
+    let state = state.read(cx);
+    (state.value(), state.hex_input().clone())
+  };
+  let text = value.map(editable_hex).unwrap_or_default();
+  field.update(cx, |field, cx| field.set_value(text, window, cx));
+}
+
 /// The hex value to edit: `#RRGGBB`, with `AA` after it for a see-through color, so applying the
 /// field unchanged keeps the color as it was.
 fn editable_hex(color: Hsla) -> String {
@@ -112,12 +128,9 @@ impl RenderOnce for ColorPicker {
     };
     // A default value reaches the hex field and the sliders here, as gpui-base asks.
     state.update(cx, |state, cx| state.sync_pending_value(window, cx));
-    // Disabling closes the panel for good and drops a color not yet applied.
+    // Disabling closes the panel for good, as any close without a pick does.
     if self.disabled && state.read(cx).is_open() {
-      state.update(cx, |state, cx| {
-        state.clear_preview(window, cx);
-        state.set_open(false, cx);
-      });
+      cancel(&state, window, cx);
     }
     let (open, value, hex_input) = {
       let picker = state.read(cx);
@@ -135,25 +148,13 @@ impl RenderOnce for ColorPicker {
       window.defer(cx, move |window, cx| focus.focus(window, cx));
     }
     panel.update(cx, |panel, _| panel.was_open = open);
-    // Closing without a pick drops a color typed but not applied.
     let set_open = {
       let state = state.clone();
       move |open: bool, window: &mut Window, cx: &mut App| {
-        state.update(cx, |state, cx| {
-          if !open {
-            state.clear_preview(window, cx);
-          }
-          state.set_open(open, cx)
-        });
-        // `clear_preview` leaves alone text that never parsed, such as "#12": the field shows
-        // the color again.
-        if !open {
-          let (value, field) = {
-            let state = state.read(cx);
-            (state.value(), state.hex_input().clone())
-          };
-          let text = value.map(editable_hex).unwrap_or_default();
-          field.update(cx, |field, cx| field.set_value(text, window, cx));
+        if open {
+          state.update(cx, |state, cx| state.set_open(true, cx));
+        } else {
+          cancel(&state, window, cx);
         }
       }
     };

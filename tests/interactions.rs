@@ -3061,6 +3061,7 @@ fn disabling_an_open_picker_closes_it_for_good(cx: &mut TestAppContext) {
   let mut triggers = triggers;
   // Left to right: the date picker, then the color picker.
   triggers.sort_by(|a, b| a.x.partial_cmp(&b.x).unwrap());
+  assert_eq!(triggers.len(), 2, "both pickers' triggers");
   for (at, panel) in triggers.into_iter().zip(["calendar-panel", "color-panel"]) {
     cx.simulate_click(at, Modifiers::default());
     draw(cx);
@@ -3070,4 +3071,31 @@ fn disabling_an_open_picker_closes_it_for_good(cx: &mut TestAppContext) {
     set(cx, false);
     assert!(!shown(cx, panel), "{panel} stays closed once enabled again");
   }
+}
+
+#[gpui::test]
+fn disabling_a_color_picker_restores_its_hex_field(cx: &mut TestAppContext) {
+  let disabled = Rc::new(Cell::new(false));
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::ColorPickerState>>));
+  let (cx, _, harness) = open(cx, {
+    let (disabled, slot) = (disabled.clone(), slot.clone());
+    move |_, window, cx| {
+      let state = kept(&slot, window, cx, |window, cx| {
+        brii::ColorPickerState::new(window, cx).default_value(gpui::Hsla::from(gpui::rgb(0x3366ff)))
+      });
+      brii::ColorPicker::new("accent", &state)
+        .disabled(disabled.get())
+        .into_any_element()
+    }
+  });
+  let state = slot.borrow().clone().unwrap();
+
+  click(cx, "trigger");
+  let hex = cx.update(|_, cx| state.read(cx).hex_input().clone());
+  cx.update(|window, cx| hex.update(cx, |input, cx| input.set_value("#12", window, cx)));
+  disabled.set(true);
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  draw(cx);
+  let text = cx.update(|_, cx| hex.read(cx).value().to_string());
+  assert_eq!(text.to_uppercase(), "#3366FF");
 }
