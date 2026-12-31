@@ -107,6 +107,41 @@ fn landing(target: f32, lowest: f32, highest: f32, min: f32, step: f32) -> Optio
   Some(target.clamp(lowest, highest))
 }
 
+/// Sets one thumb to a value asked for directly, as assistive technology does. It reads the
+/// value and bounds now, not at the last draw: an earlier request or a new minimum or maximum may
+/// have moved things since. The value is set whole, not as a move from where the thumb was, which
+/// would lose precision on the way.
+pub(crate) fn set_thumb(
+  state: &mut SliderState,
+  start: bool,
+  target: f32,
+  window: &mut Window,
+  cx: &mut gpui::Context<SliderState>,
+) {
+  let value = state.value();
+  let (now, lowest, highest) = if start {
+    (value.start(), state.min_value(), value.end())
+  } else {
+    (value.end(), value.start(), state.max_value())
+  };
+  let (min, step) = (state.min_value(), state.step_value());
+  let Some(landing) = landing(target, lowest, highest, min, step) else {
+    return;
+  };
+  if landing == now {
+    return;
+  }
+  let range = if start {
+    SliderValue::Range(landing, value.end())
+  } else {
+    SliderValue::Range(value.start(), landing)
+  };
+  state.set_value(range, window, cx);
+  // As a key press does: a whole change at once.
+  cx.emit(SliderEvent::Change(range));
+  cx.emit(SliderEvent::Release(range));
+}
+
 impl RenderOnce for RangeSlider {
   fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let palette = *Theme::palette(cx);
@@ -177,37 +212,8 @@ impl RenderOnce for RangeSlider {
                 let Some(gpui::accesskit::ActionData::NumericValue(target)) = data else {
                   return;
                 };
-                if !target.is_finite() {
-                  return;
-                }
                 let target = *target as f32;
-                state.update(cx, |state, cx| {
-                  // Read now, not at the last draw: an earlier request or a new minimum or
-                  // maximum may have moved things since. The value is set whole, not as a move
-                  // from where the thumb was, which would lose precision on the way.
-                  let value = state.value();
-                  let (now, lowest, highest) = if start {
-                    (value.start(), state.min_value(), value.end())
-                  } else {
-                    (value.end(), value.start(), state.max_value())
-                  };
-                  let (min, step) = (state.min_value(), state.step_value());
-                  let Some(landing) = landing(target, lowest, highest, min, step) else {
-                    return;
-                  };
-                  if landing == now {
-                    return;
-                  }
-                  let range = if start {
-                    SliderValue::Range(landing, value.end())
-                  } else {
-                    SliderValue::Range(value.start(), landing)
-                  };
-                  state.set_value(range, window, cx);
-                  // As a key press does: a whole change at once.
-                  cx.emit(SliderEvent::Change(range));
-                  cx.emit(SliderEvent::Release(range));
-                });
+                state.update(cx, |state, cx| set_thumb(state, start, target, window, cx));
               }
             })
             .on_key_down(move |event, window, cx| {
@@ -328,7 +334,10 @@ impl RenderOnce for RangeSlider {
 
 #[cfg(test)]
 mod tests {
-  use super::landing;
+  use gpui::{AppContext as _, Empty, TestAppContext};
+  use gpui_base::slider::SliderState;
+
+  use super::{landing, set_thumb};
 
   /// Where a thumb lands on whole steps from 0.
   fn whole(target: f32, lowest: f32, highest: f32) -> Option<f32> {
@@ -355,5 +364,64 @@ mod tests {
     );
     assert_eq!(whole(45.0, f32::NAN, 80.0), None);
     assert_eq!(whole(f32::NAN, 0.0, 80.0), None);
+  }
+
+  /// The low thumb's value after it is set to `target` from `from`, on a slider over `0..100`.
+  fn set_low(cx: &mut TestAppContext, step: f32, from: f32, target: f32) -> f32 {
+    let window = cx.add_window(|_, _| Empty);
+    let state = cx.new(|_| {
+      SliderState::new()
+        .min(0.0)
+        .max(100.0)
+        .step(step)
+        .default_value(from..90.0)
+    });
+    window
+      .update(cx, |_, window, cx| {
+        state.update(cx, |state, cx| set_thumb(state, true, target, window, cx))
+      })
+      .unwrap();
+    cx.read(|cx| state.read(cx).value().start())
+  }
+
+  #[gpui::test]
+  fn a_set_value_lands_on_the_same_step_from_any_start(cx: &mut TestAppContext) {
+    for (step, target, far, near) in [
+      (0.01, 0.015, 80.0, 0.01),
+      (0.000001, 0.0000015, 80.0, 0.000001),
+    ] {
+      let from_far = set_low(cx, step, far, target);
+      let from_near = set_low(cx, step, near, target);
+      assert_eq!(
+        from_far, from_near,
+        "step {step}: {from_far} and {from_near}"
+      );
+      assert!(
+        (from_far - target).abs() <= step,
+        "step {step}: near the target: {from_far}"
+      );
+    }
+  }
+
+  #[gpui::test]
+  fn a_set_value_on_bounds_the_wrong_way_round_changes_nothing(cx: &mut TestAppContext) {
+    let window = cx.add_window(|_, _| Empty);
+    let state = cx.new(|_| {
+      SliderState::new()
+        .min(0.0)
+        .max(500.0)
+        .step(1.0)
+        .default_value(50.0..200.0)
+    });
+    window
+      .update(cx, |_, window, cx| {
+        state.update(cx, |state, cx| {
+          state.set_max(40.0, window, cx);
+          set_thumb(state, false, 45.0, window, cx);
+        })
+      })
+      .unwrap();
+    let value = cx.read(|cx| state.read(cx).value());
+    assert_eq!((value.start(), value.end()), (50.0, 200.0));
   }
 }
