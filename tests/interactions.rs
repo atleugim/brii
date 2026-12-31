@@ -1797,3 +1797,173 @@ fn a_sheet_takes_focus_and_closes_like_a_modal(cx: &mut TestAppContext) {
     "a press on the backdrop closes it"
   );
 }
+
+/// Builds an entity once, the first time the harness draws, and hands it back.
+fn kept<T: 'static>(
+  slot: &Rc<RefCell<Option<Entity<T>>>>,
+  window: &mut Window,
+  cx: &mut Context<Harness>,
+  build: impl FnOnce(&mut Window, &mut Context<T>) -> T,
+) -> Entity<T> {
+  slot
+    .borrow_mut()
+    .get_or_insert_with(|| cx.new(|cx| build(window, cx)))
+    .clone()
+}
+
+#[gpui::test]
+fn a_data_table_asks_to_sort_by_a_heading(cx: &mut TestAppContext) {
+  let sorted = Rc::new(Cell::new(None::<(usize, brii::SortDirection)>));
+  let (cx, log, harness) = open(cx, {
+    let sorted = sorted.clone();
+    move |log, _, _| {
+      let log = log.clone();
+      brii::DataTable::new("orders")
+        .label("Orders")
+        .columns([
+          brii::DataColumn::new("Order"),
+          brii::DataColumn::new("Total").numeric().sortable(),
+        ])
+        .rows([["#1001", "$42.00"], ["#1002", "$18.50"]])
+        .when_some(sorted.get(), |this, (column, direction)| {
+          this.sort(column, direction)
+        })
+        .on_sort(move |(column, direction), _, _| note(&log, format!("{column} {direction:?}")))
+        .into_any_element()
+    }
+  });
+
+  assert_eq!(element(cx, "orders").role(), Some(Role::Table));
+  let rows = cx.update(|window, _| {
+    snapshots(window)
+      .iter()
+      .filter(|element| element.role() == Some(Role::Row))
+      .count()
+  });
+  assert_eq!(rows, 3, "a row of headings and one per item");
+  let sort = by_role(cx, Role::Button, "Sort by Total").expect("the sortable heading");
+  click_at(cx, &sort);
+  sorted.set(Some((1, brii::SortDirection::Ascending)));
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  let sort = by_role(cx, Role::Button, "Sort by Total").unwrap();
+  click_at(cx, &sort);
+  assert_eq!(logged(&log), ["1 Ascending", "1 Descending"]);
+  assert!(
+    by_role(cx, Role::Button, "Sort by Order").is_none(),
+    "only sortable columns sort"
+  );
+}
+
+#[gpui::test]
+fn a_combobox_suggests_and_picks_from_the_keyboard_and_the_pointer(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<InputState>>));
+  let (cx, log, _) = open(cx, {
+    let slot = slot.clone();
+    move |log, window, cx| {
+      let state = kept(&slot, window, cx, InputState::new);
+      let log = log.clone();
+      brii::Combobox::new(&state)
+        .label("Country")
+        .options([
+          brii::SelectOption::new("mx", "Mexico"),
+          brii::SelectOption::new("ca", "Canada"),
+          brii::SelectOption::new("ma", "Morocco"),
+        ])
+        .on_select(move |value, _, _| note(&log, value.to_string()))
+        .into_any_element()
+    }
+  });
+  let state = slot.borrow().clone().unwrap();
+  let value = |cx: &mut VisualTestContext| cx.update(|_, cx| state.read(cx).value().to_string());
+
+  let field = by_role(cx, Role::ComboBox, "Country").expect("a labelled combobox");
+  click_at(cx, &field);
+  cx.simulate_input("co");
+  draw(cx);
+  assert!(by_role(cx, Role::ListBoxOption, "Mexico").is_some());
+  assert!(
+    by_role(cx, Role::ListBoxOption, "Canada").is_none(),
+    "only what holds the text"
+  );
+  keys(cx, "down");
+  keys(cx, "enter");
+  draw(cx);
+  assert_eq!(value(cx), "Morocco");
+  assert!(!shown(cx, "options"), "picking closes the list");
+
+  cx.update(|window, cx| state.update(cx, |state, cx| state.set_value("", window, cx)));
+  cx.simulate_input("x");
+  draw(cx);
+  keys(cx, "escape");
+  assert!(!shown(cx, "options"), "Escape closes the list");
+  keys(cx, "down");
+  let mexico = by_role(cx, Role::ListBoxOption, "Mexico").expect("Down opens it again");
+  click_at(cx, &mexico);
+  assert_eq!(value(cx), "Mexico");
+  assert_eq!(logged(&log), ["ma", "mx"]);
+}
+
+#[gpui::test]
+fn a_date_picker_opens_a_calendar_and_closes_on_the_pick(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::CalendarState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let state = kept(&slot, window, cx, brii::CalendarState::new);
+      brii::DatePicker::new("ship-on", &state)
+        .label("Ship on")
+        .into_any_element()
+    }
+  });
+  let state = slot.borrow().clone().unwrap();
+
+  assert!(!shown(cx, "calendar-panel"));
+  click(cx, "trigger");
+  assert!(shown(cx, "calendar-panel"));
+  assert_eq!(element(cx, "ship-on").expanded(), Some(true));
+  keys(cx, "escape");
+  assert!(!shown(cx, "calendar-panel"), "Escape closes it");
+
+  click(cx, "trigger");
+  let day = cx.update(|window, _| {
+    snapshots(window)
+      .into_iter()
+      .find(|element| element.label().is_some_and(|label| label.ends_with("-15")))
+      .expect("the 15th")
+  });
+  click_at(cx, &day);
+  draw(cx);
+  assert!(!shown(cx, "calendar-panel"), "picking closes it");
+  let picked = cx.update(|_, cx| state.read(cx).date().start().map(|date| date.day()));
+  assert_eq!(picked, Some(15));
+  assert_eq!(
+    element(cx, "ship-on").focused(),
+    Some(true),
+    "focus goes back to the field"
+  );
+}
+
+#[gpui::test]
+fn a_color_picker_takes_a_swatch(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::ColorPickerState>>));
+  let blue: gpui::Hsla = gpui::rgb(0x3366ff).into();
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let state = kept(&slot, window, cx, brii::ColorPickerState::new);
+      brii::ColorPicker::new("accent", &state)
+        .label("Accent")
+        .swatches([gpui::red(), blue])
+        .into_any_element()
+    }
+  });
+  let state = slot.borrow().clone().unwrap();
+
+  click(cx, "trigger");
+  assert!(shown(cx, "color-panel"));
+  click(cx, ("swatch", 1usize));
+  let picked = cx.update(|_, cx| state.read(cx).value());
+  assert_eq!(picked.map(|color| color.to_rgb()), Some(blue.to_rgb()));
+  keys(cx, "escape");
+  assert!(!shown(cx, "color-panel"));
+}

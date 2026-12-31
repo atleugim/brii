@@ -4,11 +4,13 @@
 
 use brii::{
   Appearance, Avatar, AvatarSize, Background, Banner, Border, Button, ButtonGroup, ButtonGroupItem,
-  ButtonVariant, Checkbox, Collapsible, ControlSize, DescriptionList, EmptyState, HeadingLevel,
+  ButtonVariant, CalendarState, Checkbox, Collapsible, ColorPicker, ColorPickerState, Combobox,
+  ControlSize, DataColumn, DataTable, DatePicker, DescriptionList, EmptyState, HeadingLevel,
   IconName, InlineError, InputState, Link, Menu, MenuItem, Modal, NumberField, Pagination, Popover,
   ProgressBar, RadioGroup, RadioOption, Radius, Select, SelectOption, Sheet, Skeleton, Slider,
-  SliderState, Space, Spinner, Switch, TabItem, Tabs, Tag, TextColor, TextField, Theme, Thumbnail,
-  Toast, Tone, Tooltip, badge, divider, frame, heading, hstack, kbd, paragraph, stack, text,
+  SliderState, SortDirection, Space, Spinner, Switch, TabItem, Tabs, Tag, TextColor, TextField,
+  Theme, Thumbnail, Toast, Tone, Tooltip, badge, divider, frame, heading, hstack, kbd, paragraph,
+  stack, text,
 };
 use gpui::{
   App, Bounds, Context, Entity, IntoElement, Render, SharedString, Window, WindowBounds,
@@ -19,6 +21,10 @@ struct Gallery {
   name: Entity<InputState>,
   email: Entity<InputState>,
   quantity: Entity<InputState>,
+  country: Entity<InputState>,
+  ship_on: Entity<CalendarState>,
+  accent: Entity<ColorPickerState>,
+  sort: (usize, SortDirection),
   range: SharedString,
   editing: bool,
   search: Entity<InputState>,
@@ -50,6 +56,10 @@ impl Gallery {
           .max(99.0)
           .default_value("1")
       }),
+      country: cx.new(|cx| InputState::new(window, cx).placeholder("Type a country")),
+      ship_on: cx.new(|cx| CalendarState::new(window, cx)),
+      accent: cx.new(|cx| ColorPickerState::new(window, cx).default_value(gpui::rgb(0x6d5cf5))),
+      sort: (2, SortDirection::Descending),
       range: "week".into(),
       editing: false,
       search: cx.new(|cx| InputState::new(window, cx).placeholder("Search components")),
@@ -332,6 +342,75 @@ impl Render for Gallery {
                     this.page = *page;
                     cx.notify();
                   })),
+              ),
+          ))
+          .child(section("Data", {
+            let mut orders = vec![
+              ("#1001", "Ada Lovelace", 42.0_f64),
+              ("#1002", "Grace Hopper", 18.5),
+              ("#1003", "Alan Turing", 7.25),
+            ];
+            let (column, direction) = self.sort;
+            orders.sort_by(|a, b| {
+              let order = match column {
+                0 => a.0.cmp(b.0),
+                1 => a.1.cmp(b.1),
+                _ => a.2.total_cmp(&b.2),
+              };
+              if direction == SortDirection::Descending {
+                order.reverse()
+              } else {
+                order
+              }
+            });
+            DataTable::new("orders")
+              .label("Orders")
+              .columns([
+                DataColumn::new("Order").sortable(),
+                DataColumn::new("Customer").sortable(),
+                DataColumn::new("Total").numeric().sortable(),
+              ])
+              .rows(orders.into_iter().map(|(order, customer, total)| {
+                [
+                  order.to_string(),
+                  customer.to_string(),
+                  format!("${total:.2}"),
+                ]
+              }))
+              .sort(column, direction)
+              .on_sort(cx.listener(|this, sort: &(usize, SortDirection), _, cx| {
+                this.sort = *sort;
+                cx.notify();
+              }))
+          }))
+          .child(section(
+            "Pickers",
+            hstack()
+              .gap(Space::Large100)
+              .align(brii::Align::Start)
+              .child(
+                div()
+                  .w(px(240.0))
+                  .child(DatePicker::new("ship-on", &self.ship_on).label("Ship on")),
+              )
+              .child(div().w(px(220.0)).child(
+                Combobox::new(&self.country).label("Country").options([
+                  SelectOption::new("ca", "Canada"),
+                  SelectOption::new("mx", "Mexico"),
+                  SelectOption::new("ma", "Morocco"),
+                  SelectOption::new("pe", "Peru"),
+                ]),
+              ))
+              .child(
+                ColorPicker::new("accent", &self.accent)
+                  .label("Accent")
+                  .swatches([
+                    gpui::rgb(0x6d5cf5).into(),
+                    gpui::rgb(0xe5484d).into(),
+                    gpui::rgb(0x30a46c).into(),
+                    gpui::rgb(0xf5a524).into(),
+                    gpui::rgb(0x0090ff).into(),
+                  ]),
               ),
           ))
           .child(section(
