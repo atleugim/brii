@@ -134,7 +134,7 @@ pub(crate) fn set_thumb(
   window: &mut Window,
   cx: &mut gpui::Context<SliderState>,
 ) {
-  let value = state.value();
+  let value = range_of(state);
   let (min, max, step) = (state.min_value(), state.max_value(), state.step_value());
   let now = if start { value.start() } else { value.end() };
   let (lowest, highest) = thumb_bounds(start, value.start(), value.end(), min, max);
@@ -155,6 +155,17 @@ pub(crate) fn set_thumb(
   cx.emit(SliderEvent::Release(range));
 }
 
+/// The state's value as a range. A single value, which an app may set at any time, runs from the
+/// minimum up to it.
+fn range_of(state: &SliderState) -> SliderValue {
+  let value = state.value();
+  if value.is_range() {
+    value
+  } else {
+    SliderValue::Range(state.min_value(), value.end())
+  }
+}
+
 /// Moves one thumb by `delta` from where it is now, as a key or assistive technology asks, under
 /// the same rules as a value set directly.
 fn step_by(
@@ -164,7 +175,7 @@ fn step_by(
   window: &mut Window,
   cx: &mut gpui::Context<SliderState>,
 ) {
-  let value = state.value();
+  let value = range_of(state);
   let now = if start { value.start() } else { value.end() };
   set_thumb(state, start, now + delta, window, cx);
 }
@@ -176,7 +187,7 @@ impl RenderOnce for RangeSlider {
     // the same number.
     if !self.state.read(cx).value().is_range() {
       self.state.update(cx, |state, cx| {
-        let range = SliderValue::Range(state.min_value(), state.value().end());
+        let range = range_of(state);
         state.set_value(range, window, cx);
       });
     }
@@ -402,7 +413,41 @@ mod tests {
   use gpui::{AppContext as _, Empty, TestAppContext};
   use gpui_base::slider::SliderState;
 
-  use super::{landing, set_thumb, thumb_bounds};
+  use super::{landing, set_thumb, step_by, thumb_bounds};
+
+  #[gpui::test]
+  fn a_step_on_a_single_value_set_since_the_last_draw_still_moves(cx: &mut TestAppContext) {
+    let window = cx.add_window(|_, _| Empty);
+    let state = cx.new(|_| SliderState::new().min(0.0).max(100.0).step(1.0));
+    let read = |cx: &mut TestAppContext| {
+      cx.read(|cx| {
+        let value = state.read(cx).value();
+        (value.start(), value.end())
+      })
+    };
+    window
+      .update(cx, |_, window, cx| {
+        state.update(cx, |state, cx| {
+          state.set_value(40.0, window, cx);
+          step_by(state, true, 1.0, window, cx);
+        })
+      })
+      .unwrap();
+    assert_eq!(
+      read(cx),
+      (1.0, 40.0),
+      "the low thumb starts from the minimum"
+    );
+    window
+      .update(cx, |_, window, cx| {
+        state.update(cx, |state, cx| {
+          state.set_value(40.0, window, cx);
+          set_thumb(state, false, 50.0, window, cx);
+        })
+      })
+      .unwrap();
+    assert_eq!(read(cx), (0.0, 50.0));
+  }
 
   #[test]
   fn a_thumb_keeps_within_the_ends_and_its_side_of_the_other() {
