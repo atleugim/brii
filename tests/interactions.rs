@@ -925,3 +925,89 @@ fn focus_lands_on_a_row_that_can_be_picked_when_its_row_goes(cx: &mut TestAppCon
     "focus skips the disabled row and the separator"
   );
 }
+
+#[gpui::test]
+fn a_menu_button_tells_assistive_technology_whether_its_menu_is_open(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .flex()
+      .child(
+        Menu::new("menu", Button::new("trigger", "File"))
+          .items([MenuItem::action("Rename", |_, _| {})]),
+      )
+      .child(Button::new("save", "Save"))
+      .into_any_element()
+  });
+
+  assert_eq!(element(cx, "trigger").expanded(), Some(false));
+  click(cx, "trigger");
+  assert_eq!(element(cx, "trigger").expanded(), Some(true));
+  assert_eq!(
+    element(cx, "save").expanded(),
+    None,
+    "a plain button has no such state"
+  );
+}
+
+#[gpui::test]
+fn focus_stays_on_its_option_when_one_before_it_goes(cx: &mut TestAppContext) {
+  let options = Rc::new(RefCell::new(vec![
+    ("a", "A"),
+    ("b", "B"),
+    ("c", "C"),
+    ("d", "D"),
+  ]));
+  let (cx, log, harness) = open(cx, {
+    let options = options.clone();
+    move |log, _, _| {
+      let log = log.clone();
+      Select::new("select")
+        .options(
+          options
+            .borrow()
+            .iter()
+            .map(|(value, label)| SelectOption::new(*value, *label)),
+        )
+        .on_change(move |value, _, _| note(&log, value.to_string()))
+        .into_any_element()
+    }
+  });
+
+  keys(cx, "tab enter down down");
+  assert!(row_focused(cx, 2));
+  options.borrow_mut().remove(0);
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  draw(cx);
+  assert!(row_focused(cx, 1), "C, now second, keeps focus");
+  press(cx, "enter");
+  assert_eq!(logged(&log), ["c"]);
+}
+
+#[gpui::test]
+fn escape_still_closes_a_menu_left_with_nothing_to_pick(cx: &mut TestAppContext) {
+  let left = Rc::new(Cell::new(false));
+  let (cx, _, harness) = open(cx, {
+    let left = left.clone();
+    move |_, _, _| {
+      let items = if left.get() {
+        vec![MenuItem::action("A", |_, _| {}).disabled(true)]
+      } else {
+        vec![
+          MenuItem::action("A", |_, _| {}).disabled(true),
+          MenuItem::action("B", |_, _| {}),
+        ]
+      };
+      Menu::new("menu", Button::new("trigger", "File"))
+        .items(items)
+        .into_any_element()
+    }
+  });
+
+  keys(cx, "tab enter");
+  assert!(row_focused(cx, 1));
+  left.set(true);
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  draw(cx);
+  keys(cx, "escape");
+  assert!(!shown(cx, 0usize), "Escape closes the menu");
+}

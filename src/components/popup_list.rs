@@ -20,12 +20,14 @@ const MAX_HEIGHT: f32 = 320.0;
 /// The panel the rows sit in, floating over the window.
 pub(crate) fn surface(
   id: impl Into<ElementId>,
+  focus: &FocusHandle,
   scroll: &ScrollHandle,
   cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
   let palette = Theme::palette(cx);
   div()
     .id(id)
+    .track_focus(focus)
     .track_scroll(scroll)
     .flex()
     .flex_col()
@@ -47,33 +49,75 @@ pub(crate) fn surface(
     }])
 }
 
-/// One focus handle per row of the list `id`, one row per entry of `enabled`, kept across frames,
-/// so the arrow keys can move between rows and the list can open on the right one. A row keeps
-/// its handle when rows are added or taken away; if the focused row goes, the last row left that
-/// `enabled` allows takes focus.
+/// The focus handles of a list's rows, and one for the list itself.
+pub(crate) struct Rows {
+  pub handles: Rc<Vec<FocusHandle>>,
+  /// Takes focus when the focused row goes and no other can be picked, so Escape still reaches
+  /// the popup.
+  pub surface: FocusHandle,
+}
+
+struct RowState {
+  keys: Vec<SharedString>,
+  handles: Rc<Vec<FocusHandle>>,
+  surface: FocusHandle,
+}
+
+/// One focus handle per row of the list `id`, kept across frames, so the arrow keys can move
+/// between rows and the list can open on the right one. `keys` names each row, and `enabled`
+/// says which can be picked. A row keeps its handle by its key when rows come and go; if the
+/// focused row goes, the last row left that can be picked takes focus, or the list itself.
 pub(crate) fn row_focus(
   id: &ElementId,
+  keys: Vec<SharedString>,
   enabled: &[bool],
   window: &mut Window,
   cx: &mut App,
-) -> Rc<Vec<FocusHandle>> {
-  let len = enabled.len();
-  let state = window.use_keyed_state((id.clone(), "rows"), cx, |_, _| {
-    Rc::new(Vec::<FocusHandle>::new())
+) -> Rows {
+  let state = window.use_keyed_state((id.clone(), "rows"), cx, |_, cx| RowState {
+    keys: Vec::new(),
+    handles: Rc::default(),
+    surface: cx.focus_handle(),
   });
-  let old = state.read(cx).clone();
-  if old.len() != len {
-    let mut handles: Vec<_> = old.iter().take(len).cloned().collect();
-    handles.extend((old.len()..len).map(|_| cx.focus_handle()));
-    let lost_focus = old[handles.len().min(old.len())..]
+  if state.read(cx).keys != keys {
+    let (old_keys, old) = {
+      let state = state.read(cx);
+      (state.keys.clone(), state.handles.clone())
+    };
+    let mut kept = vec![false; old.len()];
+    let handles: Vec<FocusHandle> = keys
       .iter()
-      .any(|handle| handle.is_focused(window));
-    if lost_focus && let Some(last) = enabled.iter().rposition(|enabled| *enabled) {
-      handles[last].focus(window, cx);
+      .map(|key| {
+        let found = (0..old.len()).find(|&at| !kept[at] && old_keys[at] == *key);
+        match found {
+          Some(at) => {
+            kept[at] = true;
+            old[at].clone()
+          }
+          None => cx.focus_handle(),
+        }
+      })
+      .collect();
+    let lost_focus = old
+      .iter()
+      .zip(&kept)
+      .any(|(handle, kept)| !kept && handle.is_focused(window));
+    if lost_focus {
+      match enabled.iter().rposition(|enabled| *enabled) {
+        Some(last) => handles[last].focus(window, cx),
+        None => state.read(cx).surface.clone().focus(window, cx),
+      }
     }
-    state.update(cx, |state, _| *state = Rc::new(handles));
+    state.update(cx, |state, _| {
+      state.keys = keys;
+      state.handles = Rc::new(handles);
+    });
   }
-  state.read(cx).clone()
+  let state = state.read(cx);
+  Rows {
+    handles: state.handles.clone(),
+    surface: state.surface.clone(),
+  }
 }
 
 /// What scrolls the list `id`, kept across frames, so the row the keyboard reaches is in view.

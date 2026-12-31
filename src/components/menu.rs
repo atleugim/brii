@@ -128,12 +128,20 @@ impl RenderOnce for Menu {
         )
       })
       .collect();
-    let handles = row_focus(&id, &enabled, window, cx);
+    let keys = items
+      .iter()
+      .map(|item| match item {
+        MenuItem::Action { label, .. } => label.clone(),
+        MenuItem::Separator => SharedString::default(),
+      })
+      .collect();
+    let rows = row_focus(&id, keys, &enabled, window, cx);
+    let (handles, list_focus) = (rows.handles, rows.surface);
     let first = enabled.iter().position(|enabled| *enabled);
     let scroll = list_scroll(&id, window, cx);
     let disabled = self.trigger.is_disabled();
     let popover = gpui_base::Popover::new(self.id)
-      .trigger(self.trigger.pressable())
+      .trigger(self.trigger.opens_popup())
       .when(disabled, |this| this.open(false))
       .when_some(first, |this, first| this.track_focus(&handles[first]))
       .on_open_change({
@@ -187,7 +195,7 @@ impl RenderOnce for Menu {
               .render(&palette)
             }
           });
-        surface((id.clone(), "menu"), &scroll, cx)
+        surface((id.clone(), "menu"), &list_focus, &scroll, cx)
           .role(Role::Menu)
           .on_key_down(arrow_keys(handles.clone(), enabled.clone(), scroll.clone()))
           .children(rows)

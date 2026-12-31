@@ -39,6 +39,7 @@ pub struct Button {
   focus_handle: Option<FocusHandle>,
   tooltip: Option<Tooltip>,
   selected: bool,
+  opens_popup: bool,
   on_click: Option<ClickHandler>,
 }
 
@@ -56,6 +57,7 @@ impl Button {
       focus_handle: None,
       tooltip: None,
       selected: false,
+      opens_popup: false,
       on_click: None,
     }
   }
@@ -110,9 +112,11 @@ impl Button {
     self
   }
 
-  /// Gives the button a click that does nothing when it has none, so assistive technology can
-  /// press it: GPUI then turns the press into the mouse press a popover opens on.
-  pub(crate) fn pressable(mut self) -> Self {
+  /// Makes the button the one a popup opens from. It gets a click that does nothing when it has
+  /// none, so assistive technology can press it: GPUI then turns the press into the mouse press
+  /// a popover opens on. It also tells assistive technology whether the popup is open.
+  pub(crate) fn opens_popup(mut self) -> Self {
+    self.opens_popup = true;
     if self.on_click.is_none() {
       self.on_click = Some(Box::new(|_, _, _| {}));
     }
@@ -229,6 +233,7 @@ impl RenderOnce for Button {
           .accessibility_label
           .unwrap_or_else(|| self.label.clone()),
       )
+      .when(self.opens_popup, |this| this.aria_expanded(self.selected))
       .when_some(self.focus_handle, |this, handle| this.track_focus(&handle))
       .when_some(self.on_click, |this, on_click| this.on_click(on_click))
       .when_some(self.tooltip, |this, tooltip| this.tooltip(tooltip.build()))

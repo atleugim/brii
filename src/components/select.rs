@@ -117,7 +117,13 @@ impl RenderOnce for Select {
     let palette = *Theme::palette(cx);
     let id = self.id.clone();
     let enabled = vec![true; self.options.len()];
-    let handles = row_focus(&self.id, &enabled, window, cx);
+    let keys = self
+      .options
+      .iter()
+      .map(|option| option.value.clone())
+      .collect();
+    let rows = row_focus(&self.id, keys, &enabled, window, cx);
+    let (handles, list_focus) = (rows.handles, rows.surface);
     let initial = self
       .options
       .iter()
@@ -190,7 +196,7 @@ impl RenderOnce for Select {
           }
           .render(&palette)
         });
-        surface((id.clone(), "options"), &scroll, cx)
+        surface((id.clone(), "options"), &list_focus, &scroll, cx)
           .role(Role::ListBox)
           .on_key_down(arrow_keys(handles.clone(), enabled.clone(), scroll.clone()))
           .children(rows)
