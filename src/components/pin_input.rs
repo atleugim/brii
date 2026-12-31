@@ -1,10 +1,10 @@
 //! PinInput: a short code of digits, such as one sent to verify a sign-in, one box per digit.
 
 use gpui::{
-  App, ElementId, Entity, Focusable as _, FontWeight, IntoElement, MouseButton, RenderOnce, Role,
-  SharedString, Window, div, prelude::*, px,
+  App, ElementId, Entity, Focusable as _, FontWeight, IntoElement, KeyDownEvent, MouseButton,
+  RenderOnce, Role, SharedString, Window, div, prelude::*, px,
 };
-use gpui_base::{OtpInput, OtpState, TestSupportExt as _};
+use gpui_base::{A11yDisabledExt as _, OtpEvent, OtpState, TestSupportExt as _};
 
 use crate::components::focus::{DISABLED_OPACITY, focus_ring};
 use crate::components::text::readable_once;
@@ -23,7 +23,8 @@ use crate::tokens::{ControlSize, Space, TextSize};
 ///
 /// Digits fill the boxes from the left and Backspace takes the last one away. Subscribe to the
 /// state for `OtpEvent::Complete` to hear when the last box is filled. Assistive technology hears
-/// a group named by the label that says how many digits it takes.
+/// a text input named by the label that says how many digits it takes, and the code as its value
+/// unless it is masked.
 #[derive(IntoElement)]
 pub struct PinInput {
   id: ElementId,
@@ -98,16 +99,15 @@ impl RenderOnce for PinInput {
       } else {
         palette.border_strong
       };
-      // A masked digit shows a dot and stays out of the accessibility tree.
+      // Assistive technology hears the code as the input's value, not box by box.
       let shown = digits.get(ix).map(|&digit| {
         if masked {
-          SharedString::new_static("●").into_any_element()
+          SharedString::new_static("●")
         } else {
-          readable_once("digit", digit.to_string().into()).into_any_element()
+          SharedString::from(digit.to_string())
         }
       });
       div()
-        .id(("cell", ix))
         .relative()
         .flex()
         .items_center()
@@ -137,13 +137,11 @@ impl RenderOnce for PinInput {
     });
 
     let description = SharedString::from(format!("{length} digits"));
+    let value = (!masked).then(|| state.value().clone());
+    let focus_handle = state.focus_handle(cx).tab_stop(!disabled);
     let label = self.label.clone();
     div()
       .id(self.id)
-      .test_support()
-      .role(Role::Group)
-      .when_some(self.label, |this, label| this.aria_label(label))
-      .aria_description(description)
       .flex()
       .flex_col()
       .items_start()
@@ -159,26 +157,30 @@ impl RenderOnce for PinInput {
         )
       })
       .child(
+        // brii handles the keys itself rather than through gpui-base's `OtpInput`, whose focused
+        // node has no role, so assistive technology hears the label when the boxes take focus.
         div()
           .id("boxes")
           .test_support()
+          .role(Role::TextInput)
+          .when_some(self.label, |this, label| this.aria_label(label))
+          .aria_description(description)
+          .when_some(value, |this, value| this.aria_value(value))
+          .track_focus(&focus_handle)
+          .flex()
+          .gap(Space::Small300.px())
+          .when(disabled, |this| this.opacity(DISABLED_OPACITY))
           .when(!disabled, |this| {
-            let state = self.state.clone();
-            // gpui-base's root takes the keys but not the click, so a click on a box focuses it.
+            let (click, keys) = (self.state.clone(), self.state.clone());
             this
               .cursor_text()
               .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                state.update(cx, |state, cx| state.focus(window, cx));
+                click.update(cx, |state, cx| state.focus(window, cx));
               })
+              .on_key_down(move |event, window, cx| type_digit(&keys, event, window, cx))
           })
-          .child(
-            OtpInput::new(&self.state)
-              .disabled(disabled)
-              .flex()
-              .gap(Space::Small300.px())
-              .when(disabled, |this| this.opacity(DISABLED_OPACITY))
-              .children(cells),
-          ),
+          .children(cells)
+          .a11y_disabled(disabled),
       )
       .when_some(self.error, |this, error| {
         this.child(
@@ -198,4 +200,52 @@ impl RenderOnce for PinInput {
         )
       })
   }
+}
+
+/// Puts a typed digit in the next box, or takes the last one away on Backspace.
+fn type_digit(state: &Entity<OtpState>, event: &KeyDownEvent, window: &mut Window, cx: &mut App) {
+  let keystroke = &event.keystroke;
+  let modifiers = keystroke.modifiers;
+  // Ctrl-1 is a shortcut of the application, not a digit.
+  if (modifiers.control || modifiers.alt || modifiers.platform) && keystroke.key != "backspace" {
+    return;
+  }
+  let typed = keystroke.key_char.as_deref().unwrap_or(&keystroke.key);
+  let Some(value) = edited(state.read(cx), &keystroke.key, typed) else {
+    return;
+  };
+  window.prevent_default();
+  cx.stop_propagation();
+  state.update(cx, |state, cx| {
+    state.set_value(value, window, cx);
+    cx.emit(OtpEvent::Change);
+    if state.value().chars().count() == state.len() {
+      cx.emit(OtpEvent::Complete);
+    }
+  });
+}
+
+/// The code after `key`, or `None` when the key leaves it as it is.
+fn edited(state: &OtpState, key: &str, typed: &str) -> Option<String> {
+  let mut digits: Vec<char> = state.value().chars().collect();
+  if key == "backspace" {
+    digits.pop()?;
+  } else {
+    let mut chars = typed.chars();
+    let digit = chars.next().and_then(ascii_digit)?;
+    if chars.next().is_some() || digits.len() >= state.len() {
+      return None;
+    }
+    digits.push(digit);
+  }
+  Some(digits.into_iter().collect())
+}
+
+/// A digit, read from a full-width one too, as some keyboards type them.
+fn ascii_digit(ch: char) -> Option<char> {
+  if ch.is_ascii_digit() {
+    return Some(ch);
+  }
+  let offset = (ch as u32).checked_sub('０' as u32)?;
+  char::from_digit(offset, 10)
 }

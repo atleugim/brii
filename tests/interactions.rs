@@ -3925,6 +3925,7 @@ fn a_time_field_is_named_by_its_label_and_takes_typed_and_stepped_times(cx: &mut
         .clone();
       brii::TimeField::new("start", &start)
         .label("Starts at")
+        .details("In your local time.")
         .into_any_element()
     }
   });
@@ -3933,6 +3934,10 @@ fn a_time_field_is_named_by_its_label_and_takes_typed_and_stepped_times(cx: &mut
   assert!(
     by_role(cx, Role::Group, "Starts at").is_some(),
     "the label names the field"
+  );
+  assert!(
+    text_shown(cx, "In your local time."),
+    "assistive technology reads the details"
   );
   let input = cx.update(|window, _| {
     snapshots(window)
@@ -3983,9 +3988,14 @@ fn a_pin_input_fills_its_boxes_and_says_when_the_code_is_complete(cx: &mut TestA
   });
   let code = slot.borrow().clone().expect("the field is drawn");
 
-  let group = by_role(cx, Role::Group, "Verification code").expect("the label names the boxes");
-  assert_eq!(group.description(), Some("4 digits"));
+  let input = by_role(cx, Role::TextInput, "Verification code").expect("the label names the boxes");
+  assert_eq!(input.description(), Some("4 digits"));
   click(cx, "boxes");
+  assert!(
+    by_role(cx, Role::TextInput, "Verification code")
+      .is_some_and(|input| input.focused() == Some(true)),
+    "a click focuses the named input"
+  );
   keys(cx, "1 2 a 3");
   assert_eq!(
     cx.update(|_, cx| code.read(cx).value().clone()).as_ref(),
@@ -3999,5 +4009,64 @@ fn a_pin_input_fills_its_boxes_and_says_when_the_code_is_complete(cx: &mut TestA
     "1298"
   );
   assert_eq!(logged(&log), ["complete"]);
-  assert!(text_shown(cx, "8"), "the digits show in their boxes");
+  assert_eq!(
+    by_role(cx, Role::TextInput, "Verification code")
+      .and_then(|input| input.value().map(str::to_owned)),
+    Some("1298".to_owned()),
+    "assistive technology reads the code"
+  );
+}
+
+#[gpui::test]
+fn dismissing_a_portrait_video_card_does_not_play_the_video(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let (play, dismiss) = (log.clone(), log.clone());
+    div()
+      .w(px(320.0))
+      .child(
+        brii::MediaCard::new("tour")
+          .title("Take the tour")
+          .media(
+            brii::VideoThumbnail::new("video", "The tour")
+              .length(90)
+              .on_play(move |_, _| note(&play, "play")),
+          )
+          .portrait(true)
+          .on_dismiss(move |_, _| note(&dismiss, "dismiss")),
+      )
+      .into_any_element()
+  });
+
+  let dismiss = by_role(cx, Role::Button, "Dismiss").expect("a close button");
+  click_at(cx, &dismiss);
+  assert_eq!(logged(&log), ["dismiss"]);
+}
+
+#[gpui::test]
+fn a_masked_pin_input_takes_focus_from_tab_and_keeps_its_code_quiet(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::OtpState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let code = slot
+        .borrow_mut()
+        .get_or_insert_with(|| cx.new(|cx| brii::OtpState::new(4, window, cx).masked(true)))
+        .clone();
+      brii::PinInput::new("pin", &code)
+        .label("PIN")
+        .into_any_element()
+    }
+  });
+  let code = slot.borrow().clone().expect("the field is drawn");
+
+  keys(cx, "tab");
+  let input = by_role(cx, Role::TextInput, "PIN").expect("a named input");
+  assert_eq!(input.focused(), Some(true), "Tab reaches the boxes");
+  keys(cx, "4 2");
+  assert_eq!(
+    cx.update(|_, cx| code.read(cx).value().clone()).as_ref(),
+    "42"
+  );
+  let input = by_role(cx, Role::TextInput, "PIN").expect("a named input");
+  assert_ne!(input.value(), Some("42"), "a masked code is not read out");
 }

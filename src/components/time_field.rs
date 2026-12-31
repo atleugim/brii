@@ -7,6 +7,7 @@ use gpui::{
 use gpui_base::{TestSupportExt as _, TimeFieldState};
 
 use crate::components::focus::{DISABLED_OPACITY, focus_ring};
+use crate::components::text::readable_once;
 use crate::theme::Theme;
 use crate::tokens::{ControlSize, Radius, Space, TextSize};
 
@@ -134,7 +135,7 @@ impl RenderOnce for TimeField {
             .text_size(TextSize::Small.px())
             .line_height(TextSize::Small.line_height())
             .text_color(palette.text_secondary)
-            .child(details),
+            .child(readable_once("details", details)),
         )
       })
   }
