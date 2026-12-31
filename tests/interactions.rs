@@ -1118,3 +1118,42 @@ fn a_focused_row_pushed_down_by_new_rows_stays_in_view(cx: &mut TestAppContext) 
   );
   assert!(element(cx, 30usize).visible(), "and is in view");
 }
+
+#[gpui::test]
+fn rows_added_after_the_focused_one_leave_the_scroll_alone(cx: &mut TestAppContext) {
+  let grown = Rc::new(Cell::new(false));
+  let (cx, _, harness) = open(cx, {
+    let grown = grown.clone();
+    move |_, _, _| {
+      let end = if grown.get() { 31 } else { 30 };
+      Select::new("select")
+        .options(
+          (0..end).map(|index| SelectOption::new(index.to_string(), format!("Option {index}"))),
+        )
+        .into_any_element()
+    }
+  });
+
+  keys(cx, "tab enter");
+  assert!(row_focused(cx, 0));
+  let at = element(cx, 5usize).bounds().center();
+  cx.simulate_event(gpui::ScrollEvent {
+    position: at,
+    delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(-400.0))),
+    ..Default::default()
+  });
+  draw(cx);
+  assert!(
+    !element(cx, 0usize).visible(),
+    "the list scrolled away from the focused row"
+  );
+  grown.set(true);
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  draw(cx);
+  draw(cx);
+  assert!(row_focused(cx, 0));
+  assert!(
+    !element(cx, 0usize).visible(),
+    "and stays where it was scrolled to"
+  );
+}

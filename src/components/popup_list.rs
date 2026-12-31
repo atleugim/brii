@@ -104,8 +104,13 @@ pub(crate) fn row_focus(
       .iter()
       .zip(&kept)
       .any(|(handle, kept)| !kept && handle.is_focused(window));
-    // GPUI does not scroll to focus, so a kept row that moved is revealed at its new place.
-    if let Some(at) = handles.iter().position(|handle| handle.is_focused(window)) {
+    // GPUI does not scroll to focus, so a kept row that moved is revealed at its new place. One
+    // that stayed put is left alone, as the person may have scrolled away from it.
+    let focused =
+      |handles: &[FocusHandle]| handles.iter().position(|handle| handle.is_focused(window));
+    if let Some(at) = focused(&handles)
+      && focused(&old) != Some(at)
+    {
       scroll.scroll_to_item(at);
     }
     if lost_focus {
