@@ -8,6 +8,7 @@ use gpui::{
 use gpui_base::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow};
 
 use crate::components::focus::focus_ring;
+use crate::components::selection::{self, Names, Selection};
 use crate::components::text::readable_once;
 use crate::icons::{IconName, IconSize, icon};
 use crate::theme::Theme;
@@ -80,6 +81,9 @@ pub struct DataTable {
   rows: Vec<Vec<SharedString>>,
   sort: Option<(usize, SortDirection)>,
   on_sort: Option<SortHandler>,
+  /// Rows to pick, for [`IndexTable`](super::IndexTable).
+  pub(crate) selection: Selection,
+  pub(crate) names: Names,
 }
 
 impl DataTable {
@@ -91,6 +95,8 @@ impl DataTable {
       rows: Vec::new(),
       sort: None,
       on_sort: None,
+      selection: Selection::default(),
+      names: Names::new("row", "rows"),
     }
   }
 
@@ -135,8 +141,22 @@ impl DataTable {
 }
 
 impl RenderOnce for DataTable {
-  fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+  fn render(mut self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
     let palette = *Theme::palette(cx);
+    let total = self.rows.len();
+    let on_select = self.selection.handler();
+    let picked = self.selection.picked(total);
+    let bulk_actions = self.selection.take_bulk_actions();
+    // A column of boxes goes first when rows can be picked.
+    let offset = usize::from(on_select.is_some());
+    let pick_cell = || {
+      div()
+        .flex_none()
+        .w(px(44.0))
+        .flex()
+        .items_center()
+        .justify_center()
+    };
     let numeric: Vec<bool> = self.columns.iter().map(|column| column.numeric).collect();
     let cell = |div: gpui::Div, ix: usize| {
       div
@@ -186,18 +206,39 @@ impl RenderOnce for DataTable {
         }
         _ => content.into_any_element(),
       };
-      let head = TableHead::new(("heading", ix), ix + 1);
+      let head = TableHead::new(("heading", ix), ix + 1 + offset);
       cell(div(), ix).child(head.child(content))
     });
+    let pick_all = on_select.clone().map(|on_select| {
+      pick_cell().child(TableHead::new("pick-all", 1).child(selection::select_all(
+        &picked,
+        total,
+        &self.names,
+        on_select,
+      )))
+    });
     let rows = self.rows.into_iter().enumerate().map(|(row_ix, row)| {
+      let is_picked = picked.contains(&row_ix);
+      let pick = on_select.clone().map(|on_select| {
+        // A row is named by its first value, as the people reading it would call it.
+        let name = row
+          .first()
+          .map_or_else(|| format!("row {}", row_ix + 1), |value| value.to_string());
+        pick_cell().child(
+          TableCell::new("pick", 1).child(selection::select_one(row_ix, &name, &picked, on_select)),
+        )
+      });
       let cells = row.into_iter().enumerate().map(|(ix, value)| {
         cell(div(), ix)
-          .child(TableCell::new(("cell", ix), ix + 1).child(readable_once("value", value)))
+          .child(TableCell::new(("cell", ix), ix + 1 + offset).child(readable_once("value", value)))
       });
       TableRow::new(("row", row_ix), row_ix + 2)
         .flex()
         .border_t_1()
         .border_color(palette.border)
+        .when(pick.is_some(), |this| this.aria_selected(is_picked))
+        .when(is_picked, |this| this.bg(palette.selection))
+        .children(pick)
         .children(cells)
     });
     let row_count = rows.len() + 1;
@@ -210,11 +251,22 @@ impl RenderOnce for DataTable {
       .bg(palette.surface)
       .text_size(TextSize::Base.px())
       .text_color(palette.text)
+      .when(!picked.is_empty(), |this| {
+        this.child(
+          div()
+            .px(Space::Base.px())
+            .py(Space::Small200.px())
+            .border_b_1()
+            .border_color(palette.border)
+            .bg(palette.surface_sunken)
+            .child(selection::summary(picked.len(), bulk_actions, cx)),
+        )
+      })
       .child(
         Table::new(self.id)
           .when_some(self.label, |this, label| this.accessibility_label(label))
           .row_count(row_count)
-          .column_count(self.columns.len())
+          .column_count(self.columns.len() + offset)
           .flex()
           .flex_col()
           .child(
@@ -224,6 +276,7 @@ impl RenderOnce for DataTable {
                 .bg(palette.surface_sunken)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(palette.text_secondary)
+                .children(pick_all)
                 .children(headings),
             ),
           )
