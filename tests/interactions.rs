@@ -3099,3 +3099,188 @@ fn disabling_a_color_picker_restores_its_hex_field(cx: &mut TestAppContext) {
   let text = cx.update(|_, cx| hex.read(cx).value().to_string());
   assert_eq!(text.to_uppercase(), "#3366FF");
 }
+
+fn open_range(
+  cx: &mut TestAppContext,
+  disabled: bool,
+) -> (&mut VisualTestContext, Entity<SliderState>) {
+  let slot = Rc::new(RefCell::new(None::<Entity<SliderState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, _, cx| {
+      let state = slot
+        .borrow_mut()
+        .get_or_insert_with(|| {
+          cx.new(|_| {
+            SliderState::new()
+              .min(0.0)
+              .max(100.0)
+              .step(1.0)
+              .default_value(20.0..80.0)
+          })
+        })
+        .clone();
+      div()
+        .w(px(200.0))
+        .child(
+          brii::RangeSlider::new(&state)
+            .label("Price")
+            .disabled(disabled),
+        )
+        .into_any_element()
+    }
+  });
+  let state = slot.borrow().clone().expect("the slider is drawn");
+  (cx, state)
+}
+
+fn range(cx: &mut VisualTestContext, state: &Entity<SliderState>) -> (f32, f32) {
+  cx.update(|_, cx| {
+    let value = state.read(cx).value();
+    (value.start(), value.end())
+  })
+}
+
+#[gpui::test]
+fn a_range_slider_names_each_thumb_with_its_bounds(cx: &mut TestAppContext) {
+  let (cx, _) = open_range(cx, false);
+
+  let low = by_role(cx, Role::Slider, "Price minimum").expect("the low thumb");
+  assert_eq!(low.numeric_value(), Some(20.0));
+  let high = by_role(cx, Role::Slider, "Price maximum").expect("the high thumb");
+  assert_eq!(high.numeric_value(), Some(80.0));
+}
+
+#[gpui::test]
+fn each_range_thumb_moves_with_its_own_keys_and_stops_at_the_other(cx: &mut TestAppContext) {
+  let (cx, state) = open_range(cx, false);
+
+  keys(cx, "tab");
+  keys(cx, "right");
+  assert_eq!(range(cx, &state), (21.0, 80.0), "Right moves the low thumb");
+  keys(cx, "end");
+  assert_eq!(
+    range(cx, &state),
+    (80.0, 80.0),
+    "the low thumb stops at the high one"
+  );
+  keys(cx, "home");
+  keys(cx, "tab");
+  keys(cx, "pagedown");
+  assert_eq!(
+    range(cx, &state),
+    (0.0, 70.0),
+    "PageDown moves the high thumb ten steps"
+  );
+  keys(cx, "home");
+  assert_eq!(
+    range(cx, &state),
+    (0.0, 0.0),
+    "the high thumb stops at the low one"
+  );
+}
+
+#[gpui::test]
+fn a_press_on_the_range_track_moves_the_nearer_thumb(cx: &mut TestAppContext) {
+  let (cx, state) = open_range(cx, false);
+
+  // The label is 18px tall and the track sits under it, 4px down, 20px tall.
+  cx.simulate_click(point(px(190.0), px(32.0)), Modifiers::default());
+  draw(cx);
+  let (low, high) = range(cx, &state);
+  assert_eq!(low, 20.0);
+  assert!(high > 90.0, "the high thumb moved: {high}");
+}
+
+#[gpui::test]
+fn a_disabled_range_slider_takes_no_focus(cx: &mut TestAppContext) {
+  let (cx, state) = open_range(cx, true);
+
+  keys(cx, "tab");
+  keys(cx, "right");
+  assert_eq!(range(cx, &state), (20.0, 80.0));
+}
+
+fn open_drop_zone(cx: &mut TestAppContext, disabled: bool) -> (&mut VisualTestContext, Log) {
+  let (cx, log, _) = open(cx, move |log, _, _| {
+    let log = log.clone();
+    brii::DropZone::new("images")
+      .label("Product images")
+      .hint("PNG or JPG")
+      .accept(["png", "jpg"])
+      .disabled(disabled)
+      .on_drop(move |files, _, _| {
+        let name = |path: &std::path::PathBuf| path.display().to_string();
+        let accepted: Vec<_> = files.accepted.iter().map(name).collect();
+        let rejected: Vec<_> = files.rejected.iter().map(name).collect();
+        note(
+          &log,
+          format!("{} | {}", accepted.join(","), rejected.join(",")),
+        )
+      })
+      .into_any_element()
+  });
+  (cx, log)
+}
+
+fn drop_files(cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>, names: &[&str]) {
+  let paths = gpui::ExternalPaths(names.iter().map(std::path::PathBuf::from).collect());
+  cx.simulate_event(gpui::FileDropEvent::Entered {
+    position: at,
+    paths,
+  });
+  cx.simulate_event(gpui::FileDropEvent::Pending { position: at });
+  cx.simulate_event(gpui::FileDropEvent::Submit { position: at });
+  draw(cx);
+}
+
+#[gpui::test]
+fn a_drop_zone_takes_the_kinds_it_accepts(cx: &mut TestAppContext) {
+  let (cx, log) = open_drop_zone(cx, false);
+
+  let zone = by_role(cx, Role::Button, "Product images").expect("the zone");
+  assert_eq!(zone.description(), Some("PNG or JPG"));
+  drop_files(cx, zone.bounds().center(), &["a.png", "b.pdf", "c.jpg"]);
+  assert_eq!(
+    logged(&log),
+    ["a.png | b.pdf,c.jpg"],
+    "one file, of the kinds it takes"
+  );
+}
+
+#[gpui::test]
+fn a_drop_zone_opens_the_file_dialog_from_the_pointer_and_the_keyboard(cx: &mut TestAppContext) {
+  let (cx, log) = open_drop_zone(cx, false);
+
+  let zone = by_role(cx, Role::Button, "Product images").expect("the zone");
+  click_at(cx, &zone);
+  assert!(cx.did_prompt_for_paths(), "a press opens the dialog");
+  cx.simulate_path_prompt_response(|options| {
+    assert!(options.files && !options.multiple);
+    Some(vec!["photo.jpg".into()])
+  });
+  cx.run_until_parked();
+  assert_eq!(logged(&log), ["photo.jpg | "]);
+
+  keys(cx, "tab");
+  press(cx, "space");
+  assert!(cx.did_prompt_for_paths(), "Space opens it too");
+  cx.simulate_path_prompt_response(|_| None);
+  cx.run_until_parked();
+  assert_eq!(
+    logged(&log),
+    ["photo.jpg | "],
+    "a canceled dialog brings nothing"
+  );
+}
+
+#[gpui::test]
+fn a_disabled_drop_zone_takes_nothing(cx: &mut TestAppContext) {
+  let (cx, log) = open_drop_zone(cx, true);
+
+  let zone = by_role(cx, Role::Button, "Product images").expect("the zone");
+  drop_files(cx, zone.bounds().center(), &["a.png"]);
+  click_at(cx, &zone);
+  assert!(!cx.did_prompt_for_paths());
+  assert!(logged(&log).is_empty());
+}

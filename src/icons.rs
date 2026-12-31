@@ -69,6 +69,7 @@ icons! {
   ArrowLeft => "arrow-left",
   Inbox => "inbox",
   Calendar => "calendar",
+  Upload => "upload",
 }
 
 /// An asset source that serves brii's icons and nothing else.

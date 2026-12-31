@@ -1,0 +1,259 @@
+//! RangeSlider: picks a low and a high number in a range, with a thumb for each.
+
+use gpui::{
+  AccessibleAction, App, Entity, FocusHandle, FontWeight, IntoElement, KeyDownEvent, MouseButton,
+  Orientation, RenderOnce, Role, SharedString, Window, div, prelude::*, px, relative,
+};
+use gpui_base::slider::{SliderIndicator, SliderState, SliderThumb, SliderTrack};
+
+use crate::components::checkbox::focus_visible;
+use crate::components::focus::{DISABLED_OPACITY, focus_ring};
+use crate::components::slider::{format_value, precision};
+use crate::theme::Theme;
+use crate::tokens::{Radius, Space, TextSize};
+
+const BAR_HEIGHT: f32 = 4.0;
+const THUMB: f32 = 16.0;
+const HIT_HEIGHT: f32 = 20.0;
+/// How many steps PageUp and PageDown move a thumb.
+const PAGE_STEPS: f32 = 10.0;
+
+/// A slider with two thumbs, for a low and a high value, around a [`SliderState`] the caller
+/// owns whose value is a range:
+///
+/// ```ignore
+/// let price = cx.new(|_| SliderState::new().min(0.).max(500.).step(5.).default_value(50.0..200.0));
+/// // In render:
+/// RangeSlider::new(&price).label("Price")
+/// ```
+///
+/// Each thumb takes focus on its own and moves with the arrow keys, PageUp and PageDown, Home
+/// and End; neither passes the other. A press on the track moves the nearer thumb. Assistive
+/// technology hears two sliders, "Price minimum" and "Price maximum".
+#[derive(IntoElement)]
+pub struct RangeSlider {
+  state: Entity<SliderState>,
+  label: Option<SharedString>,
+  show_value: bool,
+  disabled: bool,
+}
+
+impl RangeSlider {
+  pub fn new(state: &Entity<SliderState>) -> Self {
+    Self {
+      state: state.clone(),
+      label: None,
+      show_value: false,
+      disabled: false,
+    }
+  }
+
+  /// What the slider sets, above it. Assistive technology names each thumb after it.
+  pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    self.label = Some(label.into());
+    self
+  }
+
+  /// Shows the low and the high value at the end of the label's line.
+  pub fn show_value(mut self, show_value: bool) -> Self {
+    self.show_value = show_value;
+    self
+  }
+
+  pub fn disabled(mut self, disabled: bool) -> Self {
+    self.disabled = disabled;
+    self
+  }
+}
+
+/// How far a key moves a thumb, toward the high end when positive.
+fn key_delta(event: &KeyDownEvent, rtl: bool, step: f32, range: f32) -> Option<f32> {
+  if event.keystroke.modifiers.modified() {
+    return None;
+  }
+  // The track grows to the left in a right-to-left layout.
+  let toward_end = if rtl { -step } else { step };
+  match event.keystroke.key.as_str() {
+    "right" => Some(toward_end),
+    "left" => Some(-toward_end),
+    "up" => Some(step),
+    "down" => Some(-step),
+    "pageup" => Some(step * PAGE_STEPS),
+    "pagedown" => Some(-step * PAGE_STEPS),
+    "home" => Some(-range),
+    "end" => Some(range),
+    _ => None,
+  }
+}
+
+impl RenderOnce for RangeSlider {
+  fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let palette = *Theme::palette(cx);
+    let state = self.state.read(cx);
+    let fill = state.percentage();
+    let value = state.value();
+    let (low, high) = (value.start(), value.end());
+    let (min, max) = (state.min_value(), state.max_value());
+    let step = state.accessibility_step();
+    let precision =
+      precision(low, state.step_value(), min).max(precision(high, state.step_value(), min));
+    let rtl = gpui_base::LayoutDirection::global(cx).is_rtl();
+    let disabled = self.disabled;
+    let handles = window
+      .use_keyed_state(
+        ("brii-range-slider", self.state.entity_id()),
+        cx,
+        |_, cx| [cx.focus_handle(), cx.focus_handle()],
+      )
+      .read(cx)
+      .clone();
+    let label = self.label.clone().unwrap_or_else(|| "Range".into());
+
+    // The low thumb moves between the minimum and the high value, the high one between the low
+    // value and the maximum.
+    let thumb = |start: bool, focus: &FocusHandle, window: &mut Window| {
+      let (at, now, lowest, highest, name) = if start {
+        (fill.start, low, min, high, "minimum")
+      } else {
+        (fill.end, high, low, max, "maximum")
+      };
+      let focused = focus_visible(focus, window);
+      let nudge = |delta: f32| {
+        let state = self.state.clone();
+        move |_: Option<&gpui::accesskit::ActionData>, window: &mut Window, cx: &mut App| {
+          state.update(cx, |state, cx| state.step_thumb(start, delta, window, cx));
+        }
+      };
+      SliderThumb::new(&self.state)
+        .start(start)
+        .disabled(disabled)
+        .when(!disabled || focus.is_focused(window), |this| {
+          this.track_focus(&focus.clone().tab_stop(!disabled))
+        })
+        .role(Role::Slider)
+        .aria_label(SharedString::from(format!("{label} {name}")))
+        .aria_numeric_value(now as f64)
+        .aria_min_numeric_value(lowest as f64)
+        .aria_max_numeric_value(highest as f64)
+        .aria_numeric_value_step(step as f64)
+        .aria_orientation(Orientation::Horizontal)
+        .when(!disabled, |this| {
+          let state = self.state.clone();
+          this
+            .on_a11y_action(AccessibleAction::Increment, nudge(step))
+            .on_a11y_action(AccessibleAction::Decrement, nudge(-step))
+            .on_key_down(move |event, window, cx| {
+              let Some(delta) = key_delta(event, rtl, step, max - min) else {
+                return;
+              };
+              cx.stop_propagation();
+              state.update(cx, |state, cx| state.step_thumb(start, delta, window, cx));
+            })
+        })
+        .absolute()
+        .top(px((BAR_HEIGHT - THUMB) / 2.0))
+        .map(|this| {
+          if rtl {
+            this.right(relative(at)).mr(px(-THUMB / 2.0))
+          } else {
+            this.left(relative(at)).ml(px(-THUMB / 2.0))
+          }
+        })
+        .size(px(THUMB))
+        .rounded(Radius::Full.px())
+        .bg(gpui::white())
+        .border_2()
+        .border_color(palette.brand)
+        .when(focused, |this| {
+          this.shadow(vec![focus_ring(palette.focus_ring)])
+        })
+    };
+    let low_thumb = thumb(true, &handles[0], window);
+    let high_thumb = thumb(false, &handles[1], window);
+
+    let release = |state: &Entity<SliderState>| {
+      let state = state.clone();
+      move |_: &gpui::MouseUpEvent, _: &mut Window, cx: &mut App| {
+        state.update(cx, |state, cx| state.handle_release(cx))
+      }
+    };
+    let slider = div()
+      .id(("brii-range-slider", self.state.entity_id()))
+      .flex()
+      .w_full()
+      .when(disabled, |this| this.opacity(DISABLED_OPACITY))
+      .when(!disabled, |this| {
+        this
+          .on_mouse_up(MouseButton::Left, release(&self.state))
+          .on_mouse_up_out(MouseButton::Left, release(&self.state))
+      })
+      .child(
+        SliderTrack::new(&self.state)
+          .disabled(disabled)
+          .flex()
+          .items_center()
+          .w_full()
+          .h(px(HIT_HEIGHT))
+          .when(!disabled, |this| this.cursor_pointer())
+          .child(
+            SliderIndicator::new(&self.state)
+              .relative()
+              .w_full()
+              .h(px(BAR_HEIGHT))
+              .rounded(Radius::Full.px())
+              .bg(palette.border_strong)
+              .child(
+                div()
+                  .absolute()
+                  .top_0()
+                  .map(|this| {
+                    if rtl {
+                      this.right(relative(fill.start))
+                    } else {
+                      this.left(relative(fill.start))
+                    }
+                  })
+                  .h_full()
+                  .w(relative(fill.end - fill.start))
+                  .rounded(Radius::Full.px())
+                  .bg(palette.brand),
+              )
+              .child(low_thumb)
+              .child(high_thumb),
+          ),
+      );
+
+    let header = (self.label.is_some() || self.show_value).then(|| {
+      div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .text_size(TextSize::Base.px())
+        .line_height(TextSize::Base.line_height())
+        .children(self.label.map(|label| {
+          div()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(palette.text)
+            .child(label)
+        }))
+        .when(self.show_value, |this| {
+          this.child(
+            div()
+              .text_color(palette.text_secondary)
+              .child(SharedString::from(format!(
+                "{} – {}",
+                format_value(low, precision),
+                format_value(high, precision)
+              ))),
+          )
+        })
+    });
+
+    div()
+      .flex()
+      .flex_col()
+      .gap(Space::Small400.px())
+      .children(header)
+      .child(slider)
+  }
+}

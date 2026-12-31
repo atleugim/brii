@@ -5,12 +5,12 @@
 use brii::{
   Appearance, Avatar, AvatarSize, Background, Banner, Border, Button, ButtonGroup, ButtonGroupItem,
   ButtonVariant, CalendarState, Checkbox, Collapsible, ColorPicker, ColorPickerState, Combobox,
-  ControlSize, DataColumn, DataTable, DatePicker, DescriptionList, EmptyState, HeadingLevel,
-  IconName, InlineError, InputState, Link, Menu, MenuItem, Modal, NumberField, Pagination, Popover,
-  ProgressBar, RadioGroup, RadioOption, Radius, Select, SelectOption, Sheet, Skeleton, Slider,
-  SliderState, SortDirection, Space, Spinner, Switch, TabItem, Tabs, Tag, TextColor, TextField,
-  Theme, Thumbnail, Toast, Tone, Tooltip, badge, divider, frame, heading, hstack, kbd, paragraph,
-  stack, text,
+  ControlSize, DataColumn, DataTable, DatePicker, DescriptionList, DropZone, DroppedFiles,
+  EmptyState, HeadingLevel, IconName, InlineError, InputState, Link, Menu, MenuItem, Modal,
+  NumberField, Pagination, Popover, ProgressBar, RadioGroup, RadioOption, Radius, RangeSlider,
+  Select, SelectOption, Sheet, Skeleton, Slider, SliderState, SortDirection, Space, Spinner,
+  Switch, TabItem, Tabs, Tag, TextColor, TextField, Theme, Thumbnail, Toast, Tone, Tooltip, badge,
+  divider, frame, heading, hstack, kbd, paragraph, stack, text,
 };
 use gpui::{
   App, Bounds, Context, Entity, IntoElement, Render, SharedString, Window, WindowBounds,
@@ -29,6 +29,8 @@ struct Gallery {
   editing: bool,
   search: Entity<InputState>,
   volume: Entity<SliderState>,
+  price: Entity<SliderState>,
+  uploaded: SharedString,
   notifications: bool,
   updates: bool,
   terms: bool,
@@ -70,6 +72,14 @@ impl Gallery {
           .step(1.0)
           .default_value(40.0)
       }),
+      price: cx.new(|_| {
+        SliderState::new()
+          .min(0.0)
+          .max(500.0)
+          .step(5.0)
+          .default_value(50.0..200.0)
+      }),
+      uploaded: "Nothing added yet".into(),
       notifications: true,
       updates: false,
       terms: false,
@@ -411,6 +421,41 @@ impl Render for Gallery {
                     gpui::rgb(0xf5a524).into(),
                     gpui::rgb(0x0090ff).into(),
                   ]),
+              ),
+          ))
+          .child(section(
+            "Ranges and files",
+            hstack()
+              .gap(Space::Large100)
+              .align(brii::Align::Start)
+              .child(
+                div().w(px(260.0)).child(
+                  RangeSlider::new(&self.price)
+                    .label("Price")
+                    .show_value(true),
+                ),
+              )
+              .child(
+                stack()
+                  .gap(Space::Small300)
+                  .w(px(320.0))
+                  .child(
+                    DropZone::new("images")
+                      .label("Product images")
+                      .hint("PNG or JPG")
+                      .accept(["png", "jpg", "jpeg"])
+                      .multiple(true)
+                      .on_drop(cx.listener(|this, files: &DroppedFiles, _, cx| {
+                        this.uploaded = format!(
+                          "{} added, {} turned away",
+                          files.accepted.len(),
+                          files.rejected.len()
+                        )
+                        .into();
+                        cx.notify();
+                      })),
+                  )
+                  .child(text(self.uploaded.clone()).color(TextColor::Subdued)),
               ),
           ))
           .child(section(

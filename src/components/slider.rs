@@ -176,7 +176,7 @@ impl RenderOnce for Slider {
 /// as many as the step and the minimum have, which also hides float noise; one off the grid, as a
 /// value the app set or a maximum the steps do not reach, needs its own, up to six. A slider
 /// without steps shows two.
-fn precision(value: f32, step: f32, min: f32) -> usize {
+pub(crate) fn precision(value: f32, step: f32, min: f32) -> usize {
   const MAX: usize = 6;
   let decimals = |number: f32| {
     let number = number.abs().to_string();
@@ -199,7 +199,7 @@ fn precision(value: f32, step: f32, min: f32) -> usize {
 }
 
 /// A value as the slider shows it, to `precision` decimals without trailing zeros.
-fn format_value(value: f32, precision: usize) -> String {
+pub(crate) fn format_value(value: f32, precision: usize) -> String {
   let value = format!("{value:.precision$}");
   if value.contains('.') {
     value
