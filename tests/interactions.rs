@@ -3193,6 +3193,38 @@ fn a_press_on_the_range_track_moves_the_nearer_thumb(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn thumbs_both_at_the_maximum_part_with_a_drag_down(cx: &mut TestAppContext) {
+  let (cx, state) = open_range(cx, false);
+  cx.update(|window, cx| state.update(cx, |state, cx| state.set_value(100.0..100.0, window, cx)));
+  draw(cx);
+
+  let at = by_role(cx, Role::Slider, "Price minimum")
+    .expect("the low thumb")
+    .bounds()
+    .center();
+  cx.simulate_mouse_down(at, gpui::MouseButton::Left, Modifiers::default());
+  // The first move starts the drag; the ones after it move the thumb.
+  let to = point(px(100.0), at.y);
+  for x in [at.x - px(10.0), to.x] {
+    cx.simulate_mouse_move(
+      point(x, at.y),
+      Some(gpui::MouseButton::Left),
+      Modifiers::default(),
+    );
+  }
+  cx.simulate_mouse_up(to, gpui::MouseButton::Left, Modifiers::default());
+  draw(cx);
+  let (low, high) = range(cx, &state);
+  assert!(low < 60.0, "the low thumb moved down: {low}");
+  assert_eq!(high, 100.0);
+
+  keys(cx, "tab");
+  keys(cx, "left");
+  let (moved, _) = range(cx, &state);
+  assert_eq!(moved, low - 1.0, "Tab still reaches the low thumb first");
+}
+
+#[gpui::test]
 fn a_disabled_range_slider_takes_no_focus(cx: &mut TestAppContext) {
   let (cx, state) = open_range(cx, true);
 

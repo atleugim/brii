@@ -88,19 +88,23 @@ fn key_delta(event: &KeyDownEvent, rtl: bool, step: f32, range: f32) -> Option<f
   }
 }
 
-/// Where a thumb lands for a value asked for directly: on the step grid counted from `min`,
-/// between `lowest` and `highest`. It is worked out from the value asked for alone, so where the
-/// thumb was does not change it. Bounds the wrong way round, as after a new maximum below the
-/// range, or that are not numbers, take no value.
-fn landing(target: f32, lowest: f32, highest: f32, min: f32, step: f32) -> Option<f32> {
-  let ordered = lowest
-    .partial_cmp(&highest)
-    .is_some_and(|order| order.is_le());
-  if !ordered || !target.is_finite() {
+/// Where a thumb lands for a value asked for directly, on a slider over `min..=max`: on the step
+/// grid counted from `min`, then between `lowest` and `highest`, the thumb's own bounds. It is
+/// worked out from the value asked for alone, so where the thumb was does not change it. A value
+/// at or past either end lands on that end, as End and Home do, even when the steps do not reach
+/// it. Bounds the wrong way round, as after a new maximum below the range, or that are not
+/// numbers, take no value.
+fn landing(target: f32, lowest: f32, highest: f32, min: f32, max: f32, step: f32) -> Option<f32> {
+  let ordered = |low: f32, high: f32| low.partial_cmp(&high).is_some_and(|order| order.is_le());
+  if !ordered(lowest, highest) || !ordered(min, max) || !target.is_finite() {
     return None;
   }
-  let target = if step > 0.0 && step.is_finite() && min.is_finite() {
-    min + ((target - min) / step).round() * step
+  let target = if target >= max {
+    max
+  } else if target <= min {
+    min
+  } else if step > 0.0 && step.is_finite() {
+    (min + ((target - min) / step).round() * step).min(max)
   } else {
     target
   };
@@ -119,13 +123,15 @@ pub(crate) fn set_thumb(
   cx: &mut gpui::Context<SliderState>,
 ) {
   let value = state.value();
+  let (min, max, step) = (state.min_value(), state.max_value(), state.step_value());
+  // Each thumb stays within the slider's ends and on its own side of the other thumb, which may
+  // itself sit outside a minimum or maximum set since.
   let (now, lowest, highest) = if start {
-    (value.start(), state.min_value(), value.end())
+    (value.start(), min, value.end().min(max))
   } else {
-    (value.end(), value.start(), state.max_value())
+    (value.end(), value.start().max(min), max)
   };
-  let (min, step) = (state.min_value(), state.step_value());
-  let Some(landing) = landing(target, lowest, highest, min, step) else {
+  let Some(landing) = landing(target, lowest, highest, min, max, step) else {
     return;
   };
   if landing == now {
@@ -167,7 +173,13 @@ impl RenderOnce for RangeSlider {
       .use_keyed_state(
         ("brii-range-slider", self.state.entity_id()),
         cx,
-        |_, cx| [cx.focus_handle(), cx.focus_handle()],
+        // Low first in the tab order, whichever thumb is drawn last.
+        |_, cx| {
+          [
+            cx.focus_handle().tab_index(0),
+            cx.focus_handle().tab_index(1),
+          ]
+        },
       )
       .read(cx)
       .clone();
@@ -242,8 +254,15 @@ impl RenderOnce for RangeSlider {
           this.shadow(vec![focus_ring(palette.focus_ring)])
         })
     };
-    let low_thumb = thumb(true, &handles[0], window);
-    let high_thumb = thumb(false, &handles[1], window);
+    let low_thumb = thumb(true, &handles[0], window).into_any_element();
+    let high_thumb = thumb(false, &handles[1], window).into_any_element();
+    // The thumb drawn last takes a press where they overlap. With both at the maximum only the
+    // low one can move, so it goes last; otherwise the high one does.
+    let thumbs = if fill.start >= fill.end && fill.end >= 1.0 {
+      [high_thumb, low_thumb]
+    } else {
+      [low_thumb, high_thumb]
+    };
 
     let release = |state: &Entity<SliderState>| {
       let state = state.clone();
@@ -253,6 +272,7 @@ impl RenderOnce for RangeSlider {
     };
     let slider = div()
       .id(("brii-range-slider", self.state.entity_id()))
+      .tab_group()
       .flex()
       .w_full()
       .when(disabled, |this| this.opacity(DISABLED_OPACITY))
@@ -292,8 +312,7 @@ impl RenderOnce for RangeSlider {
                   .rounded(Radius::Full.px())
                   .bg(palette.brand),
               )
-              .child(low_thumb)
-              .child(high_thumb),
+              .children(thumbs),
           ),
       );
 
@@ -341,7 +360,7 @@ mod tests {
 
   /// Where a thumb lands on whole steps from 0.
   fn whole(target: f32, lowest: f32, highest: f32) -> Option<f32> {
-    landing(target, lowest, highest, 0.0, 1.0)
+    landing(target, lowest, highest, 0.0, 100.0, 1.0)
   }
 
   #[test]
@@ -364,6 +383,68 @@ mod tests {
     );
     assert_eq!(whole(45.0, f32::NAN, 80.0), None);
     assert_eq!(whole(f32::NAN, 0.0, 80.0), None);
+  }
+
+  #[test]
+  fn a_value_at_an_end_lands_there_off_the_steps() {
+    // Steps of 4 from 0 reach 8, not the maximum 9.
+    assert_eq!(landing(9.0, 4.0, 9.0, 0.0, 9.0, 4.0), Some(9.0));
+    assert_eq!(landing(12.0, 4.0, 9.0, 0.0, 9.0, 4.0), Some(9.0));
+    assert_eq!(
+      landing(8.9, 4.0, 9.0, 0.0, 9.0, 4.0),
+      Some(8.0),
+      "short of the end, a step"
+    );
+  }
+
+  /// A slider over `min..max` holding `range`, after `change` runs on it.
+  fn after(
+    cx: &mut TestAppContext,
+    (min, max, step): (f32, f32, f32),
+    range: std::ops::Range<f32>,
+    change: impl FnOnce(&mut SliderState, &mut gpui::Window, &mut gpui::Context<SliderState>),
+  ) -> (f32, f32) {
+    let window = cx.add_window(|_, _| Empty);
+    let state = cx.new(|_| {
+      SliderState::new()
+        .min(min)
+        .max(max)
+        .step(step)
+        .default_value(range)
+    });
+    window
+      .update(cx, |_, window, cx| {
+        state.update(cx, |state, cx| change(state, window, cx))
+      })
+      .unwrap();
+    let value = cx.read(|cx| state.read(cx).value());
+    (value.start(), value.end())
+  }
+
+  #[gpui::test]
+  fn a_set_value_reaches_an_end_the_steps_miss(cx: &mut TestAppContext) {
+    let range = after(cx, (0.0, 9.0, 4.0), 0.0..4.0, |state, window, cx| {
+      set_thumb(state, false, 9.0, window, cx)
+    });
+    assert_eq!(range, (0.0, 9.0));
+  }
+
+  #[gpui::test]
+  fn a_set_value_keeps_a_thumb_within_new_ends(cx: &mut TestAppContext) {
+    let low = after(cx, (0.0, 100.0, 1.0), 20.0..80.0, |state, window, cx| {
+      state.set_max(40.0, window, cx);
+      set_thumb(state, true, 60.0, window, cx)
+    });
+    assert_eq!(low, (40.0, 80.0), "the low thumb stops at the new maximum");
+    let high = after(cx, (0.0, 100.0, 1.0), 20.0..80.0, |state, window, cx| {
+      state.set_min(50.0, window, cx);
+      set_thumb(state, false, 30.0, window, cx)
+    });
+    assert_eq!(
+      high,
+      (20.0, 50.0),
+      "the high thumb stops at the new minimum"
+    );
   }
 
   /// The low thumb's value after it is set to `target` from `from`, on a slider over `0..100`.
