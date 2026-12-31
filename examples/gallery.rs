@@ -3,10 +3,14 @@
 //! theme it opens with; otherwise it follows the system.
 
 use brii::{
-  Appearance, Background, Border, Button, ButtonVariant, Checkbox, ControlSize, HeadingLevel,
-  IconName, InputState, Link, Menu, MenuItem, Radius, Select, SelectOption, Slider, SliderState,
-  Space, Switch, TextColor, TextField, Theme, Tone, Tooltip, badge, divider, frame, heading,
-  hstack, kbd, paragraph, stack, text,
+  Appearance, Avatar, AvatarSize, Background, Banner, Border, Button, ButtonGroup, ButtonGroupItem,
+  ButtonVariant, CalendarState, Checkbox, Collapsible, ColorPicker, ColorPickerState, Combobox,
+  ControlSize, DataColumn, DataTable, DatePicker, DescriptionList, EmptyState, HeadingLevel,
+  IconName, InlineError, InputState, Link, Menu, MenuItem, Modal, NumberField, Pagination, Popover,
+  ProgressBar, RadioGroup, RadioOption, Radius, Select, SelectOption, Sheet, Skeleton, Slider,
+  SliderState, SortDirection, Space, Spinner, Switch, TabItem, Tabs, Tag, TextColor, TextField,
+  Theme, Thumbnail, Toast, Tone, Tooltip, badge, divider, frame, heading, hstack, kbd, paragraph,
+  stack, text,
 };
 use gpui::{
   App, Bounds, Context, Entity, IntoElement, Render, SharedString, Window, WindowBounds,
@@ -16,6 +20,13 @@ use gpui::{
 struct Gallery {
   name: Entity<InputState>,
   email: Entity<InputState>,
+  quantity: Entity<InputState>,
+  country: Entity<InputState>,
+  ship_on: Entity<CalendarState>,
+  accent: Entity<ColorPickerState>,
+  sort: (usize, SortDirection),
+  range: SharedString,
+  editing: bool,
   search: Entity<InputState>,
   volume: Entity<SliderState>,
   notifications: bool,
@@ -24,6 +35,13 @@ struct Gallery {
   dark_mode: bool,
   language: Option<SharedString>,
   last_action: SharedString,
+  banner_shown: bool,
+  tags: Vec<SharedString>,
+  shipping: SharedString,
+  tab: SharedString,
+  page: usize,
+  deleting: bool,
+  details_open: bool,
 }
 
 impl Gallery {
@@ -31,6 +49,19 @@ impl Gallery {
     Self {
       name: cx.new(|cx| InputState::new(window, cx).placeholder("Ada Lovelace")),
       email: cx.new(|cx| InputState::new(window, cx).default_value("ada@")),
+      quantity: cx.new(|cx| {
+        InputState::new(window, cx)
+          .step(1.0)
+          .min(1.0)
+          .max(99.0)
+          .default_value("1")
+      }),
+      country: cx.new(|cx| InputState::new(window, cx).placeholder("Type a country")),
+      ship_on: cx.new(|cx| CalendarState::new(window, cx)),
+      accent: cx.new(|cx| ColorPickerState::new(window, cx).default_value(gpui::rgb(0x6d5cf5))),
+      sort: (2, SortDirection::Descending),
+      range: "week".into(),
+      editing: false,
       search: cx.new(|cx| InputState::new(window, cx).placeholder("Search components")),
       volume: cx.new(|_| {
         SliderState::new()
@@ -45,6 +76,15 @@ impl Gallery {
       dark_mode: Theme::of(cx).appearance == Appearance::Dark,
       language: Some("en".into()),
       last_action: "Nothing yet".into(),
+      banner_shown: true,
+      tags: ["Design", "Rust", "Accessibility"]
+        .map(SharedString::from)
+        .to_vec(),
+      shipping: "standard".into(),
+      tab: "all".into(),
+      page: 1,
+      deleting: false,
+      details_open: false,
     }
   }
 }
@@ -123,6 +163,20 @@ impl Render for Gallery {
             "Selection",
             stack()
               .gap(Space::Large100)
+              .child(
+                RadioGroup::new("shipping")
+                  .label("Shipping")
+                  .options([
+                    RadioOption::new("standard", "Standard").details("3 to 5 business days."),
+                    RadioOption::new("express", "Express").details("The next business day."),
+                    RadioOption::new("pickup", "Pickup").disabled(true),
+                  ])
+                  .value(Some(self.shipping.clone()))
+                  .on_change(cx.listener(|this, value: &SharedString, _, cx| {
+                    this.shipping = value.clone();
+                    cx.notify();
+                  })),
+              )
               .child(
                 Checkbox::new("notifications")
                   .label("Notifications")
@@ -262,6 +316,292 @@ impl Render for Gallery {
               ),
           ))
           .child(section(
+            "Tabs",
+            stack()
+              .gap(Space::Base)
+              .child(
+                Tabs::new("orders")
+                  .tabs([
+                    TabItem::new("all", "All"),
+                    TabItem::new("open", "Open"),
+                    TabItem::new("closed", "Closed"),
+                    TabItem::new("archived", "Archived").disabled(true),
+                  ])
+                  .selected(self.tab.clone())
+                  .on_select(cx.listener(|this, value: &SharedString, _, cx| {
+                    this.tab = value.clone();
+                    cx.notify();
+                  })),
+              )
+              .child(text(format!("Showing {} orders", self.tab)).color(TextColor::Subdued))
+              .child(
+                Pagination::new("pages")
+                  .page(self.page)
+                  .pages(5)
+                  .on_change(cx.listener(|this, page: &usize, _, cx| {
+                    this.page = *page;
+                    cx.notify();
+                  })),
+              ),
+          ))
+          .child(section("Data", {
+            let mut orders = vec![
+              ("#1001", "Ada Lovelace", 42.0_f64),
+              ("#1002", "Grace Hopper", 18.5),
+              ("#1003", "Alan Turing", 7.25),
+            ];
+            let (column, direction) = self.sort;
+            orders.sort_by(|a, b| {
+              let order = match column {
+                0 => a.0.cmp(b.0),
+                1 => a.1.cmp(b.1),
+                _ => a.2.total_cmp(&b.2),
+              };
+              if direction == SortDirection::Descending {
+                order.reverse()
+              } else {
+                order
+              }
+            });
+            DataTable::new("order-table")
+              .label("Orders")
+              .columns([
+                DataColumn::new("Order").sortable(),
+                DataColumn::new("Customer").sortable(),
+                DataColumn::new("Total").numeric().sortable(),
+              ])
+              .rows(orders.into_iter().map(|(order, customer, total)| {
+                [
+                  order.to_string(),
+                  customer.to_string(),
+                  format!("${total:.2}"),
+                ]
+              }))
+              .sort(column, direction)
+              .on_sort(cx.listener(|this, sort: &(usize, SortDirection), _, cx| {
+                this.sort = *sort;
+                cx.notify();
+              }))
+          }))
+          .child(section(
+            "Pickers",
+            hstack()
+              .gap(Space::Large100)
+              .align(brii::Align::Start)
+              .child(
+                div()
+                  .w(px(240.0))
+                  .child(DatePicker::new("ship-on", &self.ship_on).label("Ship on")),
+              )
+              .child(div().w(px(220.0)).child(
+                Combobox::new(&self.country).label("Country").options([
+                  SelectOption::new("ca", "Canada"),
+                  SelectOption::new("mx", "Mexico"),
+                  SelectOption::new("ma", "Morocco"),
+                  SelectOption::new("pe", "Peru"),
+                ]),
+              ))
+              .child(
+                ColorPicker::new("accent", &self.accent)
+                  .label("Accent")
+                  .swatches([
+                    gpui::rgb(0x6d5cf5).into(),
+                    gpui::rgb(0xe5484d).into(),
+                    gpui::rgb(0x30a46c).into(),
+                    gpui::rgb(0xf5a524).into(),
+                    gpui::rgb(0x0090ff).into(),
+                  ]),
+              ),
+          ))
+          .child(section(
+            "Groups and panels",
+            stack()
+              .gap(Space::Base)
+              .child(
+                ButtonGroup::new("range")
+                  .items([
+                    ButtonGroupItem::new("day", "Day"),
+                    ButtonGroupItem::new("week", "Week"),
+                    ButtonGroupItem::new("month", "Month"),
+                  ])
+                  .selected(self.range.clone())
+                  .on_select(cx.listener(|this, value: &SharedString, _, cx| {
+                    this.range = value.clone();
+                    cx.notify();
+                  })),
+              )
+              .child(
+                div()
+                  .w(px(200.0))
+                  .child(NumberField::new(&self.quantity).label("Quantity")),
+              )
+              .child(
+                hstack()
+                  .gap(Space::Small200)
+                  .child(
+                    Popover::new("filters", Button::new("filters-button", "Filters"))
+                      .child(Checkbox::new("filter-paid").label("Paid"))
+                      .child(Checkbox::new("filter-unfulfilled").label("Unfulfilled")),
+                  )
+                  .child(
+                    Button::new("edit-customer", "Edit customer…").on_click(cx.listener(
+                      |this, _, _, cx| {
+                        this.editing = true;
+                        cx.notify();
+                      },
+                    )),
+                  ),
+              ),
+          ))
+          .child(section(
+            "Modal and toasts",
+            hstack()
+              .gap(Space::Small200)
+              .child(
+                Button::new("delete-file", "Delete file…")
+                  .tone(Tone::Critical)
+                  .on_click(cx.listener(|this, _, _, cx| {
+                    this.deleting = true;
+                    cx.notify();
+                  })),
+              )
+              .child(Button::new("show-toast", "Save").on_click(|_, window, cx| {
+                brii::toast(Toast::new("Your changes were saved"), window, cx)
+              }))
+              .child(Button::new("show-error", "Pay").on_click(|_, window, cx| {
+                brii::toast(
+                  Toast::new("The payment didn't go through").tone(Tone::Critical),
+                  window,
+                  cx,
+                )
+              })),
+          ))
+          .child(section(
+            "Feedback",
+            stack()
+              .gap(Space::Base)
+              .when(self.banner_shown, |this| {
+                this.child(
+                  Banner::new("update")
+                    .title("A new version is ready")
+                    .child(paragraph("Restart to finish updating."))
+                    .on_dismiss({
+                      let gallery = cx.entity();
+                      move |_, cx| {
+                        gallery.update(cx, |gallery, cx| {
+                          gallery.banner_shown = false;
+                          cx.notify();
+                        })
+                      }
+                    }),
+                )
+              })
+              .child(
+                Banner::new("saved")
+                  .tone(Tone::Success)
+                  .title("Your changes were saved"),
+              )
+              .child(
+                Banner::new("quota")
+                  .tone(Tone::Warning)
+                  .title("You are close to your storage limit")
+                  .child(paragraph("Remove old files or upgrade your plan.")),
+              )
+              .child(
+                Banner::new("failed")
+                  .tone(Tone::Critical)
+                  .title("The payment didn't go through"),
+              )
+              .child(
+                ProgressBar::new("upload")
+                  .progress(65.0)
+                  .label("Uploading photos"),
+              )
+              .child(
+                ProgressBar::new("failed-upload")
+                  .progress(30.0)
+                  .tone(Tone::Critical)
+                  .label("Failed upload"),
+              )
+              .child(
+                ProgressBar::new("sync")
+                  .indeterminate(true)
+                  .label("Syncing"),
+              )
+              .child(
+                hstack()
+                  .gap(Space::Small200)
+                  .child(Spinner::new("orders-loading"))
+                  .child(text("Loading orders").color(TextColor::Subdued)),
+              ),
+          ))
+          .child(section(
+            "Details",
+            stack()
+              .gap(Space::Base)
+              .child(
+                hstack()
+                  .gap(Space::Base)
+                  .child(Thumbnail::new("shirt", "Blue shirt"))
+                  .child(
+                    DescriptionList::new("order")
+                      .item("Status", text("Paid"))
+                      .item("Total", text("$42.00")),
+                  ),
+              )
+              .child(
+                brii::List::new("steps")
+                  .numbered(true)
+                  .child(text("Add products"))
+                  .child(text("Set up payments")),
+              )
+              .child(
+                Collapsible::new("details", "Shipping details")
+                  .open(self.details_open)
+                  .on_toggle(cx.listener(|this, open: &bool, _, cx| {
+                    this.details_open = *open;
+                    cx.notify();
+                  }))
+                  .child(paragraph("Standard, 3 to 5 days.")),
+              )
+              .child(InlineError::new(
+                "address",
+                "The address could not be checked",
+              ))
+              .child(Skeleton::new("loading").lines(3))
+              .child(
+                EmptyState::new("returns")
+                  .heading("No returns yet")
+                  .child(paragraph("Returns show here once a customer asks for one.")),
+              ),
+          ))
+          .child(section(
+            "Tags and avatars",
+            stack()
+              .gap(Space::Base)
+              .child(hstack().gap(Space::Small200).children(
+                self.tags.iter().cloned().enumerate().map(|(index, label)| {
+                  let removed = label.clone();
+                  Tag::new(("tag", index), label).on_remove({
+                    let gallery = cx.entity();
+                    move |_, cx| {
+                      gallery.update(cx, |gallery, cx| {
+                        gallery.tags.retain(|tag| *tag != removed);
+                        cx.notify();
+                      })
+                    }
+                  })
+                }),
+              ))
+              .child(
+                hstack()
+                  .gap(Space::Small200)
+                  .child(Avatar::new("ada-small", "Ada Lovelace").size(AvatarSize::Small))
+                  .child(Avatar::new("grace", "Grace Hopper"))
+                  .child(Avatar::new("alan", "Alan Turing").size(AvatarSize::Large)),
+              ),
+          ))
+          .child(section(
             "Text",
             stack()
               .gap(Space::Small300)
@@ -276,6 +616,43 @@ impl Render for Gallery {
               .child(text("Monospaced: ~/Developer/personal/brii").mono()),
           )),
       )
+      .child({
+        let gallery = cx.entity();
+        Sheet::new("customer-sheet")
+          .open(self.editing)
+          .title("Edit customer")
+          .child(TextField::new(&self.name).label("Name"))
+          .on_close(move |_, cx| {
+            gallery.update(cx, |gallery, cx| {
+              gallery.editing = false;
+              cx.notify();
+            })
+          })
+      })
+      .child({
+        let gallery = cx.entity();
+        let close = move |cx: &mut App| {
+          gallery.update(cx, |gallery, cx| {
+            gallery.deleting = false;
+            cx.notify();
+          })
+        };
+        let (cancel, delete) = (close.clone(), close.clone());
+        Modal::new("delete-modal")
+          .open(self.deleting)
+          .title("Delete the file?")
+          .child(paragraph(
+            "You can't undo this. The file is removed for everyone it was shared with.",
+          ))
+          .actions([
+            Button::new("cancel-delete", "Cancel").on_click(move |_, _, cx| cancel(cx)),
+            Button::new("confirm-delete", "Delete")
+              .variant(ButtonVariant::Primary)
+              .tone(Tone::Critical)
+              .on_click(move |_, _, cx| delete(cx)),
+          ])
+          .on_close(move |_, cx| close(cx))
+      })
   }
 }
 

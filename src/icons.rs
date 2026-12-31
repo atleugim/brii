@@ -49,8 +49,10 @@ macro_rules! icons {
 icons! {
   Check => "check",
   Minus => "minus",
+  Plus => "plus",
   ChevronDown => "chevron-down",
   ChevronUp => "chevron-up",
+  ChevronLeft => "chevron-left",
   ChevronRight => "chevron-right",
   Close => "x",
   Search => "search",
@@ -62,6 +64,11 @@ icons! {
   TriangleAlert => "triangle-alert",
   CircleCheck => "circle-check",
   ExternalLink => "external-link",
+  Loader => "loader-circle",
+  Image => "image",
+  ArrowLeft => "arrow-left",
+  Inbox => "inbox",
+  Calendar => "calendar",
 }
 
 /// An asset source that serves brii's icons and nothing else.

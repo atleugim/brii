@@ -9,6 +9,7 @@ use gpui::{
   App, ElementId, FontWeight, IntoElement, RenderOnce, Role, SharedString, StyleRefinement, Styled,
   Window, div, prelude::*,
 };
+use gpui_base::TestSupportExt as _;
 
 use crate::macros::apply_style;
 use crate::theme::Theme;
@@ -144,6 +145,19 @@ pub(crate) fn unique_id(id: ElementId, window: &mut Window, cx: &mut App) -> Ele
 /// a control's own details.
 pub(crate) fn readable_once(id: &'static str, content: SharedString) -> gpui::Text {
   gpui::Text::new(id.into(), content)
+}
+
+/// A title assistive technology hears as a heading, named by `id`.
+pub(crate) fn readable_heading(
+  id: impl Into<ElementId>,
+  content: SharedString,
+) -> impl IntoElement {
+  div()
+    .id(id)
+    .test_support()
+    .role(Role::Heading)
+    .aria_label(content.clone())
+    .child(content)
 }
 
 /// Text assistive technology can read, named by `id`.

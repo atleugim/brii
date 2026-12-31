@@ -124,11 +124,17 @@ impl Theme {
 }
 
 /// Sets brii up and makes `theme` the one every component draws with. Call it once, before the
-/// first window opens: it also sets up `gpui-base`, whose controls bind their keys then. Switch
-/// themes later with [`set_theme`].
+/// first window opens: it also sets up `gpui-base`, whose controls bind their keys then, and the
+/// layer [`crate::toast`] shows on. Switch themes later with [`set_theme`].
 pub fn init(theme: Theme, cx: &mut App) {
   if !cx.has_global::<BaseReady>() {
     gpui_base::init(cx);
+    cx.bind_keys([gpui::KeyBinding::new(
+      "enter",
+      gpui::NoAction,
+      Some(crate::components::focus::PICKER_PANEL),
+    )]);
+    gpui_base::Root::register_plugin(cx, crate::components::toast::Toasts::new);
     cx.set_global(BaseReady);
   }
   set_theme(theme, cx);

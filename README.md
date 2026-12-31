@@ -49,12 +49,36 @@ Switch themes at any time with `brii::set_theme`.
 
 | Group | Components |
 |---|---|
-| Layout | `Frame`, `Stack`, `Divider` |
-| Typography | `Text`, `Paragraph`, `Heading` |
-| Actions | `Button`, `Link`, `Menu` |
-| Forms | `TextField`, `Checkbox`, `Switch`, `Select`, `Slider` |
-| Feedback | `Badge`, `Tooltip` |
-| Media | `Icon`, `Kbd` |
+| Layout | `Page`, `Layout`, `Frame`, `Stack`, `Divider`, `Card`, `Collapsible` |
+| Typography | `Text`, `Paragraph`, `Heading`, `List`, `DescriptionList` |
+| Actions | `Button`, `ButtonGroup`, `Link`, `Menu` |
+| Forms | `TextField`, `NumberField`, `Combobox`, `DatePicker`, `ColorPicker`, `Checkbox`, `RadioGroup`, `Switch`, `Select`, `Slider` |
+| Data | `DataTable` |
+| Navigation | `Tabs`, `Pagination` |
+| Overlays | `Modal`, `Sheet`, `Popover`, `Menu`, `Tooltip` |
+| Feedback | `Badge`, `Banner`, `Toast`, `InlineError`, `ProgressBar`, `Spinner`, `Skeleton`, `EmptyState` |
+| Media | `Icon`, `Kbd`, `Avatar`, `Thumbnail`, `Tag` |
+
+### Against Polaris
+
+Some Polaris components are here under another name or are covered by one that is:
+
+| Polaris | In brii |
+|---|---|
+| `ChoiceList`, `RadioButton` | `RadioGroup` |
+| `Autocomplete`, `Listbox`, `OptionList` | `Combobox`, `Select` |
+| `ActionList` | `Menu` |
+| `Box`, `BlockStack`, `InlineStack`, `InlineGrid`, `Bleed`, `FormLayout` | `Frame`, `Stack` |
+| `KeyboardKey` | `Kbd` |
+| `SkeletonBodyText`, `SkeletonDisplayText`, `SkeletonThumbnail` | `Skeleton` |
+| `Scrollable` | GPUI's own `overflow_y_scroll` |
+
+Not ported yet, and open to adding: `DropZone`, `RangeSlider`, `IndexTable` and `ResourceList`
+(tables and lists with selectable rows), `Filters`, `MediaCard`, `VideoThumbnail`.
+
+Left out on purpose, because they are the frame of the Shopify admin rather than parts of a
+screen: `Frame`, `TopBar`, `Navigation`, `FullscreenBar`, `AppProvider`, `AccountConnection`,
+`FooterHelp`, `ExceptionList`, `IndexFilters`, `Sticky`.
 
 ## Gallery
 

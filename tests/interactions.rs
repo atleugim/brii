@@ -1157,3 +1157,1945 @@ fn rows_added_after_the_focused_one_leave_the_scroll_alone(cx: &mut TestAppConte
     "and stays where it was scrolled to"
   );
 }
+
+#[gpui::test]
+fn a_progress_bar_tells_assistive_technology_how_far_along_it_is(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .w(px(200.0))
+      .child(
+        brii::ProgressBar::new("upload")
+          .progress(40.0)
+          .label("Uploading photos"),
+      )
+      .child(
+        brii::ProgressBar::new("sync")
+          .indeterminate(true)
+          .label("Syncing"),
+      )
+      .into_any_element()
+  });
+
+  let upload = element(cx, "upload");
+  assert_eq!(upload.role(), Some(Role::ProgressIndicator));
+  assert_eq!(upload.label(), Some("Uploading photos"));
+  assert_eq!(upload.numeric_value(), Some(40.0));
+  assert_eq!(
+    element(cx, "sync").numeric_value(),
+    None,
+    "an unknown amount has no value"
+  );
+}
+
+#[gpui::test]
+fn a_spinner_says_what_is_loading(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .child(brii::Spinner::new("busy"))
+      .child(brii::Spinner::new("orders").label("Loading orders"))
+      .into_any_element()
+  });
+
+  assert!(by_role(cx, Role::ProgressIndicator, "Loading").is_some());
+  assert!(by_role(cx, Role::ProgressIndicator, "Loading orders").is_some());
+}
+
+#[gpui::test]
+fn a_banner_is_announced_by_tone_and_can_be_dismissed(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    div()
+      .flex()
+      .flex_col()
+      .child(
+        brii::Banner::new("saved")
+          .tone(brii::Tone::Success)
+          .title("Saved"),
+      )
+      .child(
+        brii::Banner::new("failed")
+          .tone(brii::Tone::Critical)
+          .title("Payment failed")
+          .on_dismiss(move |_, _| note(&log, "dismissed")),
+      )
+      .into_any_element()
+  });
+
+  assert_eq!(element(cx, "saved").role(), Some(Role::Status));
+  assert_eq!(element(cx, "failed").role(), Some(Role::Alert));
+  let dismiss = by_role(cx, Role::Button, "Dismiss").expect("the dismiss button");
+  click_at(cx, &dismiss);
+  assert_eq!(logged(&log), ["dismissed"]);
+}
+
+#[gpui::test]
+fn a_tag_is_removed_by_its_button(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let design = log.clone();
+    div()
+      .flex()
+      .child(brii::Tag::new("design", "Design").on_remove(move |_, _| note(&design, "design")))
+      .child(
+        brii::Tag::new("locked", "Locked")
+          .disabled(true)
+          .on_remove({
+            let log = log.clone();
+            move |_, _| note(&log, "locked")
+          }),
+      )
+      .into_any_element()
+  });
+
+  let remove = by_role(cx, Role::Button, "Remove Design").expect("the remove button");
+  click_at(cx, &remove);
+  let locked = by_role(cx, Role::Button, "Remove Locked").expect("the disabled one");
+  click_at(cx, &locked);
+  assert_eq!(logged(&log), ["design"]);
+}
+
+#[gpui::test]
+fn an_avatar_is_an_image_named_after_its_person(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    brii::Avatar::new("ada", "Ada Lovelace").into_any_element()
+  });
+
+  let ada = element(cx, "ada");
+  assert_eq!(ada.role(), Some(Role::Image));
+  assert_eq!(ada.label(), Some("Ada Lovelace"));
+}
+
+#[gpui::test]
+fn feedback_and_media_reach_assistive_technology_without_clashing(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .flex()
+      .flex_col()
+      .children((0..2usize).map(|index| {
+        brii::card()
+          .title("Plan")
+          .child(
+            brii::Banner::new(("banner", index))
+              .title("Note")
+              .on_dismiss(|_, _| {}),
+          )
+          .child(brii::Tag::new(("tag", index), "Tag").on_remove(|_, _| {}))
+          .child(brii::Avatar::new(("avatar", index), "Ada Lovelace"))
+          .child(brii::Spinner::new(("spinner", index)))
+          .child(brii::ProgressBar::new(("progress", index)).progress(10.0))
+      }))
+      .into_any_element()
+  });
+  cx.simulate_accessibility_activation();
+  draw(cx);
+}
+
+fn shipping(log: &Log, value: Option<&'static str>) -> AnyElement {
+  let log = log.clone();
+  brii::RadioGroup::new("shipping")
+    .label("Shipping")
+    .options([
+      brii::RadioOption::new("standard", "Standard").details("3 to 5 days"),
+      brii::RadioOption::new("pickup", "Pickup").disabled(true),
+      brii::RadioOption::new("express", "Express"),
+    ])
+    .value(value)
+    .on_change(move |value, _, _| note(&log, value.to_string()))
+    .into_any_element()
+}
+
+#[gpui::test]
+fn a_radio_group_reports_the_picked_option(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| shipping(log, Some("standard")));
+
+  click(cx, "express");
+  click(cx, "pickup");
+  assert_eq!(
+    logged(&log),
+    ["express"],
+    "a disabled option can't be picked"
+  );
+  let express = by_role(cx, Role::RadioButton, "Express").expect("the option");
+  assert_eq!(
+    express.checked(),
+    Some(false),
+    "the app decides what is picked"
+  );
+  assert_eq!(
+    by_role(cx, Role::RadioButton, "Standard").and_then(|radio| radio.checked()),
+    Some(true)
+  );
+}
+
+#[gpui::test]
+fn the_arrow_keys_pick_the_next_radio_skipping_disabled_ones(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| shipping(log, Some("standard")));
+
+  keys(cx, "tab");
+  assert_eq!(
+    element(cx, "standard").focused(),
+    Some(true),
+    "Tab reaches the picked one"
+  );
+  keys(cx, "down");
+  assert_eq!(element(cx, "express").focused(), Some(true));
+  assert_eq!(logged(&log), ["express"]);
+}
+
+#[gpui::test]
+fn tabs_select_by_pointer_and_keyboard(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    brii::Tabs::new("orders")
+      .tabs([
+        brii::TabItem::new("all", "All"),
+        brii::TabItem::new("archived", "Archived").disabled(true),
+        brii::TabItem::new("open", "Open"),
+      ])
+      .selected("all")
+      .on_select(move |value, _, _| note(&log, value.to_string()))
+      .into_any_element()
+  });
+
+  let all = by_role(cx, Role::Tab, "All").expect("the tab");
+  assert_eq!(all.selected(), Some(true));
+  keys(cx, "tab");
+  assert_eq!(
+    element(cx, "all").focused(),
+    Some(true),
+    "Tab reaches the selected tab"
+  );
+  keys(cx, "right");
+  assert_eq!(
+    element(cx, "open").focused(),
+    Some(true),
+    "Right skips the disabled tab"
+  );
+  assert!(logged(&log).is_empty(), "moving focus does not select");
+  press(cx, "enter");
+  assert_eq!(logged(&log), ["open"]);
+
+  click(cx, "archived");
+  click(cx, "all");
+  assert_eq!(
+    logged(&log),
+    ["open", "all"],
+    "a disabled tab can't be selected"
+  );
+}
+
+/// A button that opens a modal with two actions; closing it, in any way, notes why.
+fn open_modal(cx: &mut TestAppContext) -> (&mut VisualTestContext, Log) {
+  let open_now = Rc::new(Cell::new(false));
+  let (cx, log, _) = open(cx, move |log, _, cx| {
+    let view = cx.entity();
+    let (opener, closer, cancel, delete) =
+      (open_now.clone(), open_now.clone(), log.clone(), log.clone());
+    let closed = log.clone();
+    div()
+      .child(Button::new("show", "Delete…").on_click(move |_, _, cx| {
+        opener.set(true);
+        view.update(cx, |_, cx| cx.notify());
+      }))
+      .child(
+        brii::Modal::new("confirm")
+          .open(open_now.get())
+          .title("Delete the file?")
+          .child(brii::paragraph("You can't undo this."))
+          .actions([
+            Button::new("cancel", "Cancel").on_click(move |_, _, _| note(&cancel, "cancel")),
+            Button::new("delete", "Delete").on_click(move |_, _, _| note(&delete, "delete")),
+          ])
+          .on_close({
+            let view = cx.entity();
+            move |_, cx| {
+              note(&closed, "close");
+              closer.set(false);
+              view.update(cx, |_, cx| cx.notify());
+            }
+          }),
+      )
+      .into_any_element()
+  });
+  (cx, log)
+}
+
+fn modal_shown(cx: &mut VisualTestContext) -> bool {
+  by_role(cx, Role::Dialog, "Delete the file?").is_some_and(|modal| modal.visible())
+}
+
+#[gpui::test]
+fn a_modal_opens_takes_focus_and_closes_with_escape(cx: &mut TestAppContext) {
+  let (cx, log) = open_modal(cx);
+
+  assert!(!modal_shown(cx));
+  keys(cx, "tab");
+  press(cx, "enter");
+  assert!(modal_shown(cx), "the modal opens");
+  let inside = |cx: &mut VisualTestContext| {
+    ["close", "cancel", "delete"]
+      .iter()
+      .any(|id| element(cx, *id).focused() == Some(true))
+  };
+  keys(cx, "tab");
+  assert!(inside(cx), "Tab moves inside the modal");
+  for _ in 0..4 {
+    keys(cx, "tab");
+    assert!(inside(cx), "Tab past the last control stays inside");
+  }
+  for _ in 0..4 {
+    keys(cx, "shift-tab");
+    assert!(inside(cx), "Shift-Tab past the first control stays inside");
+  }
+  keys(cx, "escape");
+  draw(cx);
+  assert_eq!(logged(&log), ["close"]);
+  assert!(!modal_shown(cx), "the app closed it");
+  assert_eq!(
+    element(cx, "show").focused(),
+    Some(true),
+    "focus goes back to the button"
+  );
+}
+
+#[gpui::test]
+fn a_modal_closes_from_its_button_and_its_backdrop_and_leaves_actions_to_the_app(
+  cx: &mut TestAppContext,
+) {
+  let (cx, log) = open_modal(cx);
+
+  click(cx, "show");
+  assert!(modal_shown(cx));
+  click(cx, "close");
+  assert_eq!(logged(&log), ["close"]);
+
+  click(cx, "show");
+  cx.simulate_click(point(px(4.0), px(4.0)), Modifiers::default());
+  draw(cx);
+  assert_eq!(
+    logged(&log),
+    ["close", "close"],
+    "a press on the backdrop closes it"
+  );
+
+  click(cx, "show");
+  click(cx, "delete");
+  assert_eq!(
+    logged(&log),
+    ["close", "close", "delete"],
+    "an action runs and leaves it to the app"
+  );
+  assert!(modal_shown(cx));
+}
+
+#[gpui::test]
+fn pagination_steps_between_pages_and_stops_at_the_ends(cx: &mut TestAppContext) {
+  let page = Rc::new(Cell::new(1usize));
+  let (cx, log, harness) = open(cx, {
+    let page = page.clone();
+    move |log, _, _| {
+      let log = log.clone();
+      brii::Pagination::new("pages")
+        .page(page.get())
+        .pages(3)
+        .on_change(move |to, _, _| note(&log, to.to_string()))
+        .into_any_element()
+    }
+  });
+
+  assert_eq!(element(cx, "pages").role(), Some(Role::Navigation));
+  click(cx, "previous");
+  click(cx, "next");
+  page.set(3);
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  click(cx, "next");
+  click(cx, "previous");
+  assert_eq!(logged(&log), ["2", "2"], "neither end goes past itself");
+  assert_eq!(element(cx, "next").disabled(), Some(true));
+}
+
+fn toaster(cx: &mut TestAppContext) -> &mut VisualTestContext {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .child(
+        Button::new("save", "Save")
+          .on_click(|_, window, cx| brii::toast(brii::Toast::new("Saved"), window, cx)),
+      )
+      .child(Button::new("pay", "Pay").on_click(|_, window, cx| {
+        brii::toast(
+          brii::Toast::new("Payment failed").tone(brii::Tone::Critical),
+          window,
+          cx,
+        )
+      }))
+      .into_any_element()
+  });
+  cx
+}
+
+#[gpui::test]
+fn a_toast_shows_and_goes_away_on_its_own(cx: &mut TestAppContext) {
+  let cx = toaster(cx);
+
+  click(cx, "save");
+  let saved = by_role(cx, Role::Status, "Saved").expect("the toast shows");
+  assert!(saved.visible());
+  click(cx, "pay");
+  assert!(
+    by_role(cx, Role::Alert, "Payment failed").is_some(),
+    "a critical toast is announced at once"
+  );
+  cx.executor().advance_clock(Duration::from_secs(6));
+  draw(cx);
+  assert!(
+    by_role(cx, Role::Status, "Saved").is_none(),
+    "its time is up"
+  );
+  assert!(by_role(cx, Role::Alert, "Payment failed").is_none());
+}
+
+#[gpui::test]
+fn a_toast_closes_from_its_button(cx: &mut TestAppContext) {
+  let cx = toaster(cx);
+
+  click(cx, "save");
+  let dismiss = by_role(cx, Role::Button, "Dismiss").expect("the dismiss button");
+  click_at(cx, &dismiss);
+  assert!(by_role(cx, Role::Status, "Saved").is_none());
+  click(cx, "save");
+  click(cx, "save");
+  let shown = cx.update(|window, _| {
+    snapshots(window)
+      .iter()
+      .filter(|element| element.role() == Some(Role::Status) && element.label() == Some("Saved"))
+      .count()
+  });
+  assert_eq!(shown, 2, "the app still takes clicks while a toast shows");
+}
+
+#[gpui::test]
+fn a_collapsible_opens_from_its_header_by_pointer_and_keyboard(cx: &mut TestAppContext) {
+  let open_now = Rc::new(Cell::new(false));
+  let (cx, log, harness) = open(cx, {
+    let open_now = open_now.clone();
+    move |log, _, _| {
+      let log = log.clone();
+      brii::Collapsible::new("more", "Advanced")
+        .open(open_now.get())
+        .on_toggle(move |open, _, _| note(&log, open.to_string()))
+        .child(div().debug_selector(|| "inside".into()).size(px(10.0)))
+        .into_any_element()
+    }
+  });
+
+  draw(cx);
+  assert!(cx.debug_bounds("inside").is_none());
+  assert_eq!(element(cx, "header").expanded(), Some(false));
+  click(cx, "header");
+  open_now.set(true);
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  draw(cx);
+  assert!(cx.debug_bounds("inside").is_some());
+  assert_eq!(element(cx, "header").expanded(), Some(true));
+  press(cx, "enter");
+  assert_eq!(
+    logged(&log),
+    ["true", "false"],
+    "the header asks for the other state"
+  );
+}
+
+#[gpui::test]
+fn display_components_say_what_they_are(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .child(brii::Skeleton::new("loading").lines(3))
+      .child(brii::InlineError::new("problem", "Pick a shipping option"))
+      .child(brii::Thumbnail::new("shirt", "Blue shirt"))
+      .child(
+        brii::List::new("steps")
+          .numbered(true)
+          .child(brii::text("Add products"))
+          .child(brii::text("Set up payments")),
+      )
+      .into_any_element()
+  });
+  draw(cx);
+
+  assert_eq!(element(cx, "loading").role(), Some(Role::ProgressIndicator));
+  assert_eq!(element(cx, "loading").label(), Some("Loading"));
+  assert!(by_role(cx, Role::Alert, "Pick a shipping option").is_some());
+  assert!(by_role(cx, Role::Image, "Blue shirt").is_some());
+  assert_eq!(element(cx, "steps").role(), Some(Role::List));
+  let items = cx.update(|window, _| {
+    snapshots(window)
+      .iter()
+      .filter(|element| element.role() == Some(Role::ListItem))
+      .count()
+  });
+  assert_eq!(items, 2);
+}
+
+#[gpui::test]
+fn a_page_goes_back_from_its_header(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    brii::Page::new("order")
+      .title("Order #1001")
+      .back(move |_, _| note(&log, "back"))
+      .child(
+        brii::Layout::new("columns")
+          .section(div().debug_selector(|| "main".into()).h(px(10.0)))
+          .aside(div().debug_selector(|| "side".into()).h(px(10.0))),
+      )
+      .into_any_element()
+  });
+
+  let back = by_role(cx, Role::Button, "Back").expect("a back button");
+  click_at(cx, &back);
+  assert_eq!(logged(&log), ["back"]);
+  draw(cx);
+  let (main, side) = (
+    cx.debug_bounds("main").unwrap(),
+    cx.debug_bounds("side").unwrap(),
+  );
+  assert!(
+    main.size.width > side.size.width,
+    "the section is wider than the aside"
+  );
+}
+
+#[gpui::test]
+fn a_number_field_steps_within_its_range(cx: &mut TestAppContext) {
+  let quantity = Rc::new(RefCell::new(None::<Entity<InputState>>));
+  let (cx, _, _) = open(cx, {
+    let quantity = quantity.clone();
+    move |_, window, cx| {
+      let state = quantity
+        .borrow_mut()
+        .get_or_insert_with(|| {
+          cx.new(|cx| {
+            InputState::new(window, cx)
+              .step(1.0)
+              .min(1.0)
+              .max(3.0)
+              .default_value("2")
+          })
+        })
+        .clone();
+      brii::NumberField::new(&state)
+        .label("Quantity")
+        .into_any_element()
+    }
+  });
+  let state = quantity.borrow().clone().unwrap();
+  let value = |cx: &mut VisualTestContext| cx.update(|_, cx| state.read(cx).value().to_string());
+
+  click(cx, "increment");
+  assert_eq!(value(cx), "3");
+  click(cx, "increment");
+  assert_eq!(value(cx), "3", "it stops at the top");
+  assert_eq!(element(cx, "increment").disabled(), Some(true));
+  click(cx, "decrement");
+  click(cx, "decrement");
+  click(cx, "decrement");
+  assert_eq!(value(cx), "1", "and at the bottom");
+}
+
+#[gpui::test]
+fn a_button_group_picks_by_pointer_and_keyboard(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    brii::ButtonGroup::new("range")
+      .items([
+        brii::ButtonGroupItem::new("day", "Day"),
+        brii::ButtonGroupItem::new("week", "Week"),
+        brii::ButtonGroupItem::new("month", "Month").disabled(true),
+      ])
+      .selected("day")
+      .on_select(move |value, _, _| note(&log, value.to_string()))
+      .into_any_element()
+  });
+
+  keys(cx, "tab");
+  assert_eq!(
+    element(cx, "day").focused(),
+    Some(true),
+    "Tab enters on the selected one"
+  );
+  keys(cx, "right right");
+  assert_eq!(
+    element(cx, "day").focused(),
+    Some(true),
+    "focus skips the disabled one and wraps"
+  );
+  keys(cx, "right");
+  press(cx, "enter");
+  click(cx, "month");
+  click(cx, "week");
+  assert_eq!(
+    logged(&log),
+    ["week", "week"],
+    "the disabled one is left out"
+  );
+}
+
+#[gpui::test]
+fn a_popover_opens_from_its_button_and_closes_with_escape(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    brii::Popover::new("filters", Button::new("open", "Filters"))
+      .child(Checkbox::new("paid").label("Paid"))
+      .into_any_element()
+  });
+
+  assert!(!shown(cx, "paid"));
+  click(cx, "open");
+  assert!(shown(cx, "paid"));
+  assert_eq!(element(cx, "open").expanded(), Some(true));
+  keys(cx, "escape");
+  assert!(!shown(cx, "paid"));
+}
+
+#[gpui::test]
+fn a_sheet_takes_focus_and_closes_like_a_modal(cx: &mut TestAppContext) {
+  let open_now = Rc::new(Cell::new(false));
+  let (cx, log, _) = open(cx, {
+    let open_now = open_now.clone();
+    move |log, _, cx| {
+      let view = cx.entity();
+      let (opener, closer) = (open_now.clone(), open_now.clone());
+      let closed = log.clone();
+      let reopen = view.clone();
+      div()
+        .size_full()
+        .child(Button::new("edit", "Edit").on_click(move |_, _, cx| {
+          opener.set(true);
+          reopen.update(cx, |_, cx| cx.notify());
+        }))
+        .child(
+          brii::Sheet::new("editor")
+            .open(open_now.get())
+            .title("Edit customer")
+            .child(Button::new("save", "Save"))
+            .on_close(move |_, cx| {
+              note(&closed, "close");
+              closer.set(false);
+              view.update(cx, |_, cx| cx.notify());
+            }),
+        )
+        .into_any_element()
+    }
+  });
+
+  assert!(by_role(cx, Role::Dialog, "Edit customer").is_none());
+  click(cx, "edit");
+  draw(cx);
+  assert!(by_role(cx, Role::Dialog, "Edit customer").is_some());
+  let inside = |cx: &mut VisualTestContext| {
+    ["close", "save"]
+      .iter()
+      .any(|id| element(cx, *id).focused() == Some(true))
+  };
+  for _ in 0..3 {
+    keys(cx, "tab");
+    assert!(inside(cx), "Tab stays inside");
+  }
+  for _ in 0..3 {
+    keys(cx, "shift-tab");
+    assert!(inside(cx), "Shift-Tab stays inside");
+  }
+  keys(cx, "escape");
+  draw(cx);
+  assert_eq!(logged(&log), ["close"]);
+  assert!(by_role(cx, Role::Dialog, "Edit customer").is_none());
+  assert_eq!(element(cx, "edit").focused(), Some(true), "focus goes back");
+
+  click(cx, "edit");
+  cx.simulate_click(point(px(4.0), px(300.0)), Modifiers::default());
+  draw(cx);
+  assert_eq!(
+    logged(&log),
+    ["close", "close"],
+    "a press on the backdrop closes it"
+  );
+}
+
+/// Builds an entity once, the first time the harness draws, and hands it back.
+fn kept<T: 'static>(
+  slot: &Rc<RefCell<Option<Entity<T>>>>,
+  window: &mut Window,
+  cx: &mut Context<Harness>,
+  build: impl FnOnce(&mut Window, &mut Context<T>) -> T,
+) -> Entity<T> {
+  slot
+    .borrow_mut()
+    .get_or_insert_with(|| cx.new(|cx| build(window, cx)))
+    .clone()
+}
+
+#[gpui::test]
+fn a_data_table_asks_to_sort_by_a_heading(cx: &mut TestAppContext) {
+  let sorted = Rc::new(Cell::new(None::<(usize, brii::SortDirection)>));
+  let (cx, log, harness) = open(cx, {
+    let sorted = sorted.clone();
+    move |log, _, _| {
+      let log = log.clone();
+      brii::DataTable::new("orders")
+        .label("Orders")
+        .columns([
+          brii::DataColumn::new("Order"),
+          brii::DataColumn::new("Total").numeric().sortable(),
+        ])
+        .rows([["#1001", "$42.00"], ["#1002", "$18.50"]])
+        .when_some(sorted.get(), |this, (column, direction)| {
+          this.sort(column, direction)
+        })
+        .on_sort(move |(column, direction), _, _| note(&log, format!("{column} {direction:?}")))
+        .into_any_element()
+    }
+  });
+
+  assert_eq!(element(cx, "orders").role(), Some(Role::Table));
+  let rows = cx.update(|window, _| {
+    snapshots(window)
+      .iter()
+      .filter(|element| element.role() == Some(Role::Row))
+      .count()
+  });
+  assert_eq!(rows, 3, "a row of headings and one per item");
+  let sort = by_role(cx, Role::Button, "Sort by Total").expect("the sortable heading");
+  click_at(cx, &sort);
+  sorted.set(Some((1, brii::SortDirection::Ascending)));
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  let sort = by_role(cx, Role::Button, "Sort by Total").unwrap();
+  click_at(cx, &sort);
+  assert_eq!(logged(&log), ["1 Ascending", "1 Descending"]);
+  assert!(
+    by_role(cx, Role::Button, "Sort by Order").is_none(),
+    "only sortable columns sort"
+  );
+}
+
+#[gpui::test]
+fn a_combobox_suggests_and_picks_from_the_keyboard_and_the_pointer(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<InputState>>));
+  let (cx, log, _) = open(cx, {
+    let slot = slot.clone();
+    move |log, window, cx| {
+      let state = kept(&slot, window, cx, InputState::new);
+      let log = log.clone();
+      brii::Combobox::new(&state)
+        .label("Country")
+        .options([
+          brii::SelectOption::new("mx", "Mexico"),
+          brii::SelectOption::new("ca", "Canada"),
+          brii::SelectOption::new("ma", "Morocco"),
+        ])
+        .on_select(move |value, _, _| note(&log, value.to_string()))
+        .into_any_element()
+    }
+  });
+  let state = slot.borrow().clone().unwrap();
+  let value = |cx: &mut VisualTestContext| cx.update(|_, cx| state.read(cx).value().to_string());
+
+  let field = by_role(cx, Role::ComboBox, "Country").expect("a labelled combobox");
+  click_at(cx, &field);
+  cx.simulate_input("co");
+  draw(cx);
+  assert!(by_role(cx, Role::ListBoxOption, "Mexico").is_some());
+  assert!(
+    by_role(cx, Role::ListBoxOption, "Canada").is_none(),
+    "only what holds the text"
+  );
+  keys(cx, "down");
+  keys(cx, "enter");
+  draw(cx);
+  assert_eq!(value(cx), "Morocco");
+  assert!(!shown(cx, "options"), "picking closes the list");
+
+  cx.update(|window, cx| state.update(cx, |state, cx| state.set_value("", window, cx)));
+  cx.simulate_input("x");
+  draw(cx);
+  keys(cx, "escape");
+  assert!(!shown(cx, "options"), "Escape closes the list");
+  keys(cx, "down");
+  let mexico = by_role(cx, Role::ListBoxOption, "Mexico").expect("Down opens it again");
+  click_at(cx, &mexico);
+  assert_eq!(value(cx), "Mexico");
+  assert_eq!(logged(&log), ["ma", "mx"]);
+}
+
+#[gpui::test]
+fn a_date_picker_opens_a_calendar_and_closes_on_the_pick(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::CalendarState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let state = kept(&slot, window, cx, brii::CalendarState::new);
+      brii::DatePicker::new("ship-on", &state)
+        .label("Ship on")
+        .into_any_element()
+    }
+  });
+  let state = slot.borrow().clone().unwrap();
+
+  assert!(!shown(cx, "calendar-panel"));
+  click(cx, "trigger");
+  assert!(shown(cx, "calendar-panel"));
+  assert_eq!(element(cx, "ship-on").expanded(), Some(true));
+  keys(cx, "escape");
+  assert!(!shown(cx, "calendar-panel"), "Escape closes it");
+
+  click(cx, "trigger");
+  let day = cx.update(|window, _| {
+    snapshots(window)
+      .into_iter()
+      .find(|element| element.label().is_some_and(|label| label.ends_with("-15")))
+      .expect("the 15th")
+  });
+  click_at(cx, &day);
+  draw(cx);
+  assert!(!shown(cx, "calendar-panel"), "picking closes it");
+  let picked = cx.update(|_, cx| state.read(cx).date().start().map(|date| date.day()));
+  assert_eq!(picked, Some(15));
+  assert_eq!(
+    element(cx, "ship-on").focused(),
+    Some(true),
+    "focus goes back to the field"
+  );
+}
+
+#[gpui::test]
+fn a_color_picker_takes_a_swatch(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::ColorPickerState>>));
+  let blue: gpui::Hsla = gpui::rgb(0x3366ff).into();
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let state = kept(&slot, window, cx, brii::ColorPickerState::new);
+      brii::ColorPicker::new("accent", &state)
+        .label("Accent")
+        .swatches([gpui::red(), blue])
+        .into_any_element()
+    }
+  });
+  let state = slot.borrow().clone().unwrap();
+
+  click(cx, "trigger");
+  assert!(shown(cx, "color-panel"));
+  click(cx, ("swatch", 1usize));
+  let picked = cx.update(|_, cx| state.read(cx).value());
+  assert_eq!(picked.map(|color| color.to_rgb()), Some(blue.to_rgb()));
+  keys(cx, "escape");
+  assert!(!shown(cx, "color-panel"));
+}
+
+#[gpui::test]
+fn a_press_on_a_toast_stays_on_the_toast(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    div()
+      .size_full()
+      .relative()
+      .child(
+        div()
+          .id("under")
+          .absolute()
+          .inset_0()
+          .on_click(move |_, _, _| note(&log, "under")),
+      )
+      .child(
+        Button::new("save", "Save")
+          .on_click(|_, window, cx| brii::toast(brii::Toast::new("Saved"), window, cx)),
+      )
+      .into_any_element()
+  });
+
+  click(cx, "save");
+  // The press on Save reaches the area under it too; only the presses on the toast count.
+  log.borrow_mut().clear();
+  let saved = by_role(cx, Role::Status, "Saved").expect("the toast");
+  click_at(cx, &saved);
+  let dismiss = by_role(cx, Role::Button, "Dismiss").expect("its dismiss button");
+  click_at(cx, &dismiss);
+  assert!(
+    !logged(&log).contains(&"under".to_string()),
+    "what is under the toast is not pressed"
+  );
+}
+
+#[gpui::test]
+fn a_tall_modal_keeps_its_actions_on_screen(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    brii::Modal::new("long")
+      .open(true)
+      .title("Terms")
+      .child(div().h(px(3000.0)))
+      .actions([Button::new("agree", "Agree")])
+      .on_close(|_, _| {})
+      .into_any_element()
+  });
+  draw(cx);
+
+  let viewport = cx.update(|window, _| window.viewport_size());
+  let agree = element(cx, "agree").bounds();
+  assert!(
+    agree.bottom() <= viewport.height,
+    "the actions are inside the window"
+  );
+  let close = element(cx, "close").bounds();
+  assert!(close.top() >= px(0.0), "and so is the close button");
+}
+
+#[gpui::test]
+fn a_toast_dismissed_by_pointer_leaves_focus_in_the_modal(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    brii::Modal::new("m")
+      .open(true)
+      .title("Edit")
+      .child(
+        Button::new("notify", "Notify")
+          .on_click(|_, window, cx| brii::toast(brii::Toast::new("Sent"), window, cx)),
+      )
+      .actions([Button::new("done", "Done")])
+      .on_close(|_, _| {})
+      .into_any_element()
+  });
+  draw(cx);
+
+  click(cx, "notify");
+  let dismiss = by_role(cx, Role::Button, "Dismiss").expect("the toast's dismiss button");
+  click_at(cx, &dismiss);
+  assert!(
+    by_role(cx, Role::Status, "Sent").is_none(),
+    "the toast closed"
+  );
+  assert!(
+    by_role(cx, Role::Dialog, "Edit").is_some(),
+    "the modal stays open"
+  );
+  keys(cx, "tab");
+  let inside = ["close", "notify", "done"]
+    .iter()
+    .any(|id| element(cx, *id).focused() == Some(true));
+  assert!(inside, "Tab still stays inside the modal");
+}
+
+#[gpui::test]
+fn closing_a_panel_leaves_focus_in_the_panel_that_took_it(cx: &mut TestAppContext) {
+  // (modal open, sheet open)
+  let state = Rc::new(Cell::new((false, false)));
+  let (cx, _, _) = open(cx, {
+    let state = state.clone();
+    move |_, _, cx| {
+      let view = cx.entity();
+      let (modal_open, sheet_open) = state.get();
+      let set = |next: (bool, bool)| {
+        let (state, view) = (state.clone(), view.clone());
+        move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+          state.set(next);
+          view.update(cx, |_, cx| cx.notify());
+        }
+      };
+      div()
+        .size_full()
+        .child(Button::new("start", "Start").on_click(set((true, false))))
+        .child(
+          brii::Modal::new("first")
+            .open(modal_open)
+            .title("First")
+            .child(Button::new("next", "Next").on_click(set((true, true))))
+            .on_close(|_, _| {}),
+        )
+        .child(
+          brii::Sheet::new("second")
+            .open(sheet_open)
+            .title("Second")
+            .child(Button::new("finish", "Finish").on_click(set((false, true))))
+            .on_close(|_, _| {}),
+        )
+        .into_any_element()
+    }
+  });
+
+  keys(cx, "tab");
+  press(cx, "enter");
+  draw(cx);
+  click(cx, "next");
+  draw(cx);
+  click(cx, "finish");
+  draw(cx);
+  draw(cx);
+  assert_ne!(
+    element(cx, "start").focused(),
+    Some(true),
+    "the closed modal does not take focus back out of the sheet"
+  );
+  assert!(
+    focus_within(cx, "brii::components::sheet::Sheet"),
+    "the sheet has focus before Tab"
+  );
+  keys(cx, "tab");
+  assert!(
+    focus_within(cx, "brii::components::sheet::Sheet"),
+    "and it is the sheet: Tab stays inside it"
+  );
+}
+
+/// Whether the focused control is inside an element whose path holds `name`.
+fn focus_within(cx: &mut VisualTestContext, name: &'static str) -> bool {
+  draw(cx);
+  cx.update(|window, _| {
+    snapshots(window).into_iter().any(|element| {
+      element.try_focused().ok().flatten() == Some(true)
+        && element.path().contains(&ElementId::Name(name.into()))
+    })
+  })
+}
+
+#[gpui::test]
+fn escape_closes_only_the_inner_sheet(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let (outer, inner) = (log.clone(), log.clone());
+    div()
+      .size_full()
+      .child(
+        brii::Sheet::new("outer")
+          .open(true)
+          .title("Outer")
+          .child(
+            brii::Sheet::new("inner")
+              .open(true)
+              .title("Inner")
+              .child(Button::new("inner-button", "Inner"))
+              .on_close(move |_, _| note(&inner, "inner")),
+          )
+          .on_close(move |_, _| note(&outer, "outer")),
+      )
+      .into_any_element()
+  });
+  draw(cx);
+  draw(cx);
+
+  keys(cx, "escape");
+  assert_eq!(logged(&log), ["inner"]);
+}
+
+#[gpui::test]
+fn a_sheet_in_a_modal_shows_over_it(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    brii::Modal::new("m")
+      .open(true)
+      .title("Order")
+      .child(
+        brii::Sheet::new("s")
+          .open(true)
+          .title("Details")
+          .child(Button::new("inside", "Inside").on_click(move |_, _, _| note(&log, "inside")))
+          .on_close(|_, _| {}),
+      )
+      .on_close(|_, _| {})
+      .into_any_element()
+  });
+  draw(cx);
+  draw(cx);
+
+  click(cx, "inside");
+  assert_eq!(
+    logged(&log),
+    ["inside"],
+    "the sheet's button takes the press"
+  );
+}
+
+#[gpui::test]
+fn a_number_field_names_its_steps_and_honors_disabled(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<InputState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let state = kept(&slot, window, cx, |window, cx| {
+        InputState::new(window, cx).step(1.0).default_value("2")
+      });
+      brii::NumberField::new(&state)
+        .label("Quantity")
+        .disabled(true)
+        .into_any_element()
+    }
+  });
+  let state = slot.borrow().clone().unwrap();
+
+  assert_eq!(element(cx, "decrement").label(), Some("Decrease value"));
+  assert_eq!(element(cx, "increment").label(), Some("Increase value"));
+  cx.update(|window, cx| state.update(cx, |state, cx| state.focus(window, cx)));
+  cx.simulate_input("5");
+  draw(cx);
+  let value = cx.update(|_, cx| state.read(cx).value().to_string());
+  assert_eq!(value, "2", "the editor takes no typing while disabled");
+}
+
+#[gpui::test]
+fn pagination_moves_focus_with_the_arrow_keys(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    brii::Pagination::new("pages")
+      .page(2)
+      .pages(3)
+      .on_change(|_, _, _| {})
+      .into_any_element()
+  });
+
+  keys(cx, "tab");
+  assert_eq!(element(cx, "previous").focused(), Some(true));
+  keys(cx, "right");
+  assert_eq!(element(cx, "next").focused(), Some(true));
+  keys(cx, "left");
+  assert_eq!(element(cx, "previous").focused(), Some(true));
+}
+
+#[gpui::test]
+fn built_in_titles_are_headings(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .child(brii::Page::new("page").title("Orders"))
+      .child(brii::card().title("Customer"))
+      .child(brii::EmptyState::new("empty").heading("No returns yet"))
+      .into_any_element()
+  });
+  draw(cx);
+
+  for title in ["Orders", "Customer", "No returns yet"] {
+    assert!(
+      by_role(cx, Role::Heading, title).is_some(),
+      "{title} is a heading"
+    );
+  }
+}
+
+#[gpui::test]
+fn a_narrow_layout_keeps_its_columns_inside(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .w(px(320.0))
+      .child(
+        brii::Layout::new("cols")
+          .section(div().debug_selector(|| "main".into()).h(px(10.0)))
+          .aside(div().debug_selector(|| "side".into()).h(px(10.0))),
+      )
+      .into_any_element()
+  });
+  draw(cx);
+
+  let main = cx.debug_bounds("main").unwrap();
+  assert!(
+    main.size.width <= px(320.0),
+    "the section fits: {:?}",
+    main.size.width
+  );
+}
+
+fn open_combobox(
+  cx: &mut TestAppContext,
+  options: Vec<brii::SelectOption>,
+) -> (&mut VisualTestContext, Entity<InputState>) {
+  let slot = Rc::new(RefCell::new(None::<Entity<InputState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let state = kept(&slot, window, cx, InputState::new);
+      brii::Combobox::new(&state)
+        .label("Country")
+        .options(options.clone())
+        .into_any_element()
+    }
+  });
+  let state = slot.borrow().clone().unwrap();
+  let field = by_role(cx, Role::ComboBox, "Country").expect("the combobox");
+  click_at(cx, &field);
+  (cx, state)
+}
+
+#[gpui::test]
+fn a_dismissed_combobox_opens_again_once_the_text_changes(cx: &mut TestAppContext) {
+  let options = vec![
+    brii::SelectOption::new("mx", "Mexico"),
+    brii::SelectOption::new("ma", "Morocco"),
+  ];
+  let (cx, _) = open_combobox(cx, options);
+
+  cx.simulate_input("co");
+  keys(cx, "escape");
+  assert!(!shown(cx, "options"));
+  keys(cx, "backspace");
+  assert!(shown(cx, "options"), "a new text opens it");
+  cx.simulate_input("o");
+  draw(cx);
+  assert!(
+    shown(cx, "options"),
+    "typing the dismissed text again keeps it open"
+  );
+}
+
+#[gpui::test]
+fn a_combobox_tells_whether_its_list_is_open(cx: &mut TestAppContext) {
+  let (cx, _) = open_combobox(cx, vec![brii::SelectOption::new("mx", "Mexico")]);
+
+  cx.simulate_input("m");
+  draw(cx);
+  let field = by_role(cx, Role::ComboBox, "Country").unwrap();
+  assert_eq!(field.expanded(), Some(true));
+  keys(cx, "escape");
+  let field = by_role(cx, Role::ComboBox, "Country").unwrap();
+  assert_eq!(field.expanded(), Some(false));
+}
+
+#[gpui::test]
+fn a_combobox_scrolls_to_the_highlighted_option(cx: &mut TestAppContext) {
+  let options = (0..30)
+    .map(|ix| brii::SelectOption::new(format!("c{ix}"), format!("Country {ix}")))
+    .collect();
+  let (cx, _) = open_combobox(cx, options);
+
+  cx.simulate_input("country");
+  draw(cx);
+  for _ in 0..20 {
+    keys(cx, "down");
+  }
+  let active = by_role(cx, Role::ListBoxOption, "Country 20").unwrap();
+  assert!(active.visible(), "the highlighted option is in view");
+}
+
+#[gpui::test]
+fn a_date_picker_closes_on_a_pick_of_the_same_day_and_leaves_focus_on_outside_changes(
+  cx: &mut TestAppContext,
+) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::CalendarState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let state = kept(&slot, window, cx, brii::CalendarState::new);
+      div()
+        .child(Button::new("elsewhere", "Elsewhere"))
+        .child(brii::DatePicker::new("ship-on", &state).label("Ship on"))
+        .into_any_element()
+    }
+  });
+  let state = slot.borrow().clone().unwrap();
+  let fifteenth = |cx: &mut VisualTestContext| {
+    cx.update(|window, _| {
+      snapshots(window)
+        .into_iter()
+        .find(|element| element.label().is_some_and(|label| label.ends_with("-15")))
+        .expect("the 15th")
+    })
+  };
+
+  for _ in 0..2 {
+    click(cx, "trigger");
+    let day = fifteenth(cx);
+    click_at(cx, &day);
+    draw(cx);
+    assert!(
+      !shown(cx, "calendar-panel"),
+      "each pick closes it, the same day too"
+    );
+  }
+
+  click(cx, "elsewhere");
+  cx.update(|window, cx| {
+    state.update(cx, |state, cx| {
+      let date = state.today().tomorrow().expect("a next day");
+      state.set_date(date, window, cx)
+    })
+  });
+  draw(cx);
+  draw(cx);
+  assert_eq!(
+    element(cx, "elsewhere").focused(),
+    Some(true),
+    "a change from the app takes no focus"
+  );
+}
+
+#[gpui::test]
+fn a_picker_trigger_closes_its_open_panel(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::CalendarState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let state = kept(&slot, window, cx, brii::CalendarState::new);
+      brii::DatePicker::new("ship-on", &state).into_any_element()
+    }
+  });
+
+  click(cx, "trigger");
+  assert!(shown(cx, "calendar-panel"));
+  // A frame between the press and the release, as on a real screen.
+  // Its left edge, on the border and the padding.
+  let bounds = element(cx, "trigger").bounds();
+  let at = point(bounds.left() + px(1.0), bounds.center().y);
+  cx.simulate_event(gpui::MouseDownEvent {
+    button: gpui::MouseButton::Left,
+    position: at,
+    modifiers: Modifiers::default(),
+    click_count: 1,
+    first_mouse: false,
+  });
+  draw(cx);
+  cx.simulate_event(gpui::MouseUpEvent {
+    button: gpui::MouseButton::Left,
+    position: at,
+    modifiers: Modifiers::default(),
+    click_count: 1,
+  });
+  assert!(!shown(cx, "calendar-panel"), "the trigger closes it");
+}
+
+#[gpui::test]
+fn a_color_picker_drops_an_unapplied_preview_and_hands_focus_back(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::ColorPickerState>>));
+  let blue: gpui::Hsla = gpui::rgb(0x3366ff).into();
+  let red = gpui::red();
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let state = kept(&slot, window, cx, |window, cx| {
+        brii::ColorPickerState::new(window, cx).default_value(blue)
+      });
+      brii::ColorPicker::new("accent", &state)
+        .label("Accent")
+        .swatches([red, red.opacity(0.5)])
+        .into_any_element()
+    }
+  });
+  let state = slot.borrow().clone().unwrap();
+
+  click(cx, "trigger");
+  cx.update(|window, cx| state.update(cx, |state, cx| state.preview_color(red, window, cx)));
+  keys(cx, "escape");
+  let shown_color = cx.update(|_, cx| state.read(cx).displayed_color());
+  assert_eq!(
+    shown_color.map(|c| c.to_rgb()),
+    Some(blue.to_rgb()),
+    "Escape drops the preview"
+  );
+
+  // Colors that differ only in how see-through they are: see `same_color`'s unit test.
+  click(cx, "trigger");
+  click(cx, ("swatch", 1usize));
+  draw(cx);
+  assert!(!shown(cx, "color-panel"));
+  press(cx, "enter");
+  assert!(
+    shown(cx, "color-panel"),
+    "focus went back to the picker, so Enter opens it"
+  );
+}
+
+#[gpui::test]
+fn closing_a_sheet_opened_with_a_modal_leaves_focus_in_the_modal(cx: &mut TestAppContext) {
+  // (modal open, sheet open)
+  let state = Rc::new(Cell::new((false, false)));
+  let (cx, _, _) = open(cx, {
+    let state = state.clone();
+    move |_, _, cx| {
+      let view = cx.entity();
+      let (modal_open, sheet_open) = state.get();
+      let set = |next: (bool, bool)| {
+        let (state, view) = (state.clone(), view.clone());
+        move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+          state.set(next);
+          view.update(cx, |_, cx| cx.notify());
+        }
+      };
+      div()
+        .size_full()
+        .child(Button::new("start", "Start").on_click(set((true, true))))
+        .child(
+          brii::Modal::new("first")
+            .open(modal_open)
+            .title("First")
+            .child(Button::new("stay", "Stay"))
+            .on_close(|_, _| {}),
+        )
+        .child(
+          brii::Sheet::new("second")
+            .open(sheet_open)
+            .title("Second")
+            .child(Button::new("finish", "Finish"))
+            .on_close({
+              let (state, view) = (state.clone(), view.clone());
+              move |_, cx| {
+                state.set((true, false));
+                view.update(cx, |_, cx| cx.notify());
+              }
+            }),
+        )
+        .into_any_element()
+    }
+  });
+
+  keys(cx, "tab");
+  press(cx, "enter");
+  draw(cx);
+  draw(cx);
+  assert!(
+    focus_within(cx, "brii::components::sheet::Sheet"),
+    "the sheet has focus, not the modal"
+  );
+  keys(cx, "escape");
+  assert_eq!(
+    state.get(),
+    (true, false),
+    "Escape closed the sheet opened last"
+  );
+  draw(cx);
+  draw(cx);
+  assert_ne!(
+    element(cx, "start").focused(),
+    Some(true),
+    "focus is not behind the modal"
+  );
+  keys(cx, "tab");
+  let inside = focus_within(cx, "brii::components::modal::Modal");
+  assert!(inside, "Tab moves within the modal");
+}
+
+#[gpui::test]
+fn closing_a_sheet_opened_with_another_leaves_focus_in_the_other(cx: &mut TestAppContext) {
+  // (modal open, sheet open)
+  let state = Rc::new(Cell::new((false, false)));
+  let (cx, _, _) = open(cx, {
+    let state = state.clone();
+    move |_, _, cx| {
+      let view = cx.entity();
+      let (modal_open, sheet_open) = state.get();
+      let set = |next: (bool, bool)| {
+        let (state, view) = (state.clone(), view.clone());
+        move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+          state.set(next);
+          view.update(cx, |_, cx| cx.notify());
+        }
+      };
+      div()
+        .size_full()
+        .child(Button::new("start", "Start").on_click(set((true, true))))
+        .child(
+          brii::Sheet::new("first")
+            .open(modal_open)
+            .title("First")
+            .child(Button::new("stay", "Stay"))
+            .on_close(|_, _| {}),
+        )
+        .child(
+          brii::Sheet::new("second")
+            .open(sheet_open)
+            .title("Second")
+            .child(Button::new("finish", "Finish"))
+            .on_close({
+              let (state, view) = (state.clone(), view.clone());
+              move |_, cx| {
+                state.set((true, false));
+                view.update(cx, |_, cx| cx.notify());
+              }
+            }),
+        )
+        .into_any_element()
+    }
+  });
+
+  keys(cx, "tab");
+  press(cx, "enter");
+  draw(cx);
+  draw(cx);
+  // Both sheets look alike to a query; Escape reaching the second one shows it has focus.
+  keys(cx, "escape");
+  assert_eq!(
+    state.get(),
+    (true, false),
+    "Escape closed the sheet opened last"
+  );
+  draw(cx);
+  draw(cx);
+  assert_ne!(
+    element(cx, "start").focused(),
+    Some(true),
+    "focus is not behind the first sheet"
+  );
+  keys(cx, "tab");
+  let inside = cx.update(|window, _| {
+    snapshots(window).into_iter().any(|element| {
+      element.try_focused().ok().flatten() == Some(true)
+        && element.path().contains(&ElementId::Name("first".into()))
+    })
+  });
+  assert!(inside, "Tab moves within the first sheet");
+}
+
+#[gpui::test]
+fn a_date_picker_lets_an_outside_press_keep_its_focus(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::CalendarState>>));
+  let input = Rc::new(RefCell::new(None::<Entity<InputState>>));
+  let (cx, _, _) = open(cx, {
+    let (slot, input) = (slot.clone(), input.clone());
+    move |_, window, cx| {
+      let state = kept(&slot, window, cx, brii::CalendarState::new);
+      let note = kept(&input, window, cx, InputState::new);
+      div()
+        .flex()
+        .flex_col()
+        .gap(px(400.0))
+        .child(brii::DatePicker::new("ship-on", &state))
+        .child(brii::TextField::new(&note).label("Note"))
+        .into_any_element()
+    }
+  });
+
+  click(cx, "trigger");
+  let note = by_role(cx, Role::TextInput, "Note").expect("the note field");
+  click_at(cx, &note);
+  draw(cx);
+  assert!(!shown(cx, "calendar-panel"));
+  let note = by_role(cx, Role::TextInput, "Note").unwrap();
+  assert_eq!(
+    note.focused(),
+    Some(true),
+    "focus stays where the press put it"
+  );
+}
+
+#[gpui::test]
+fn a_date_picker_follows_a_new_calendar(cx: &mut TestAppContext) {
+  let first = Rc::new(RefCell::new(None::<Entity<brii::CalendarState>>));
+  let second = Rc::new(RefCell::new(None::<Entity<brii::CalendarState>>));
+  let use_second = Rc::new(Cell::new(false));
+  let (cx, _, harness) = open(cx, {
+    let (first, second, use_second) = (first.clone(), second.clone(), use_second.clone());
+    move |_, window, cx| {
+      let slot = if use_second.get() { &second } else { &first };
+      let state = kept(slot, window, cx, brii::CalendarState::new);
+      brii::DatePicker::new("ship-on", &state).into_any_element()
+    }
+  });
+
+  use_second.set(true);
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  draw(cx);
+  click(cx, "trigger");
+  let day = cx.update(|window, _| {
+    snapshots(window)
+      .into_iter()
+      .find(|element| element.label().is_some_and(|label| label.ends_with("-15")))
+      .expect("the 15th")
+  });
+  click_at(cx, &day);
+  draw(cx);
+  assert!(
+    !shown(cx, "calendar-panel"),
+    "a pick on the new calendar closes it"
+  );
+}
+
+#[gpui::test]
+fn escape_in_a_combobox_closes_only_its_list(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<InputState>>));
+  let (cx, log, _) = open(cx, {
+    let slot = slot.clone();
+    move |log, window, cx| {
+      let state = kept(&slot, window, cx, InputState::new);
+      let log = log.clone();
+      brii::Modal::new("m")
+        .open(true)
+        .title("Ship")
+        .child(
+          brii::Combobox::new(&state)
+            .label("Country")
+            .options([brii::SelectOption::new("mx", "Mexico")]),
+        )
+        .on_close(move |_, _| note(&log, "close"))
+        .into_any_element()
+    }
+  });
+  draw(cx);
+
+  let field = by_role(cx, Role::ComboBox, "Country").unwrap();
+  click_at(cx, &field);
+  cx.simulate_input("m");
+  draw(cx);
+  assert!(shown(cx, "options"));
+  keys(cx, "escape");
+  assert!(!shown(cx, "options"));
+  assert!(logged(&log).is_empty(), "the modal stays open");
+}
+
+#[gpui::test]
+fn a_reopened_combobox_starts_at_the_top(cx: &mut TestAppContext) {
+  let options = (0..30)
+    .map(|ix| brii::SelectOption::new(format!("c{ix}"), format!("Country {ix}")))
+    .collect();
+  let (cx, state) = open_combobox(cx, options);
+
+  cx.simulate_input("country");
+  draw(cx);
+  for _ in 0..20 {
+    keys(cx, "down");
+  }
+  keys(cx, "enter");
+  cx.update(|window, cx| state.update(cx, |state, cx| state.set_value("country", window, cx)));
+  draw(cx);
+  draw(cx);
+  let first = by_role(cx, Role::ListBoxOption, "Country 0").expect("the list again");
+  assert!(first.visible(), "the first option is in view");
+}
+
+#[gpui::test]
+fn pagination_arrows_follow_a_right_to_left_layout(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    brii::Pagination::new("pages")
+      .page(2)
+      .pages(3)
+      .on_change(|_, _, _| {})
+      .into_any_element()
+  });
+  cx.update(|_, cx| gpui_base::LayoutDirection::Rtl.set_global(cx));
+  draw(cx);
+
+  let previous = element(cx, "previous").bounds();
+  let next = element(cx, "next").bounds();
+  assert!(previous.left() > next.left(), "previous is on the right");
+  keys(cx, "tab");
+  assert_eq!(element(cx, "previous").focused(), Some(true));
+  keys(cx, "left");
+  assert_eq!(
+    element(cx, "next").focused(),
+    Some(true),
+    "Left goes on to next"
+  );
+}
+
+#[gpui::test]
+fn scrolling_reaches_what_a_toast_covers(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .id("page")
+      .size_full()
+      .overflow_y_scroll()
+      .child(
+        Button::new("save", "Save")
+          .on_click(|_, window, cx| brii::toast(brii::Toast::new("Saved"), window, cx)),
+      )
+      .child(div().debug_selector(|| "tall".into()).h(px(5000.0)))
+      .into_any_element()
+  });
+
+  click(cx, "save");
+  let toast = by_role(cx, Role::Status, "Saved").expect("the toast");
+  let before = cx.debug_bounds("tall").unwrap().top();
+  cx.simulate_event(gpui::ScrollEvent {
+    position: toast.bounds().center(),
+    delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(-200.0))),
+    modifiers: Modifiers::default(),
+    touch_phase: gpui::TouchPhase::Moved,
+    source: gpui::ScrollSource::Pointer,
+  });
+  draw(cx);
+  let after = cx.debug_bounds("tall").unwrap().top();
+  assert!(after < before, "the page scrolled: {before:?} to {after:?}");
+}
+
+#[gpui::test]
+fn a_date_picker_opens_from_the_keyboard(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::CalendarState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let state = kept(&slot, window, cx, brii::CalendarState::new);
+      brii::DatePicker::new("ship-on", &state)
+        .label("Ship on")
+        .into_any_element()
+    }
+  });
+
+  for key in ["enter", "space", "down"] {
+    keys(cx, "tab");
+    assert_eq!(element(cx, "ship-on").focused(), Some(true));
+    press(cx, key);
+    assert!(shown(cx, "calendar-panel"), "{key} opens it");
+    keys(cx, "escape");
+    assert!(!shown(cx, "calendar-panel"));
+    cx.update(|window, cx| window.blur(cx));
+  }
+}
+
+#[gpui::test]
+fn enter_picks_a_day_in_a_date_picker_inside_a_modal(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::CalendarState>>));
+  let (cx, log, _) = open(cx, {
+    let slot = slot.clone();
+    move |log, window, cx| {
+      let state = kept(&slot, window, cx, brii::CalendarState::new);
+      let log = log.clone();
+      brii::Modal::new("m")
+        .open(true)
+        .title("Ship")
+        .child(brii::DatePicker::new("ship-on", &state).label("Ship on"))
+        .on_close(move |_, _| note(&log, "close"))
+        .into_any_element()
+    }
+  });
+  let state = slot.borrow().clone().unwrap();
+  draw(cx);
+
+  click(cx, "trigger");
+  assert!(shown(cx, "calendar-panel"));
+  // GPUI's own keystroke path, which gives the calendar its key.
+  keys(cx, "enter");
+  draw(cx);
+  let picked = cx.update(|_, cx| state.read(cx).date().start());
+  assert!(picked.is_some(), "Enter picked the day");
+  assert!(!shown(cx, "calendar-panel"));
+  assert!(logged(&log).is_empty(), "the modal stays open");
+}
+
+fn open_color_picker(
+  cx: &mut TestAppContext,
+) -> (&mut VisualTestContext, Entity<brii::ColorPickerState>) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::ColorPickerState>>));
+  let blue: gpui::Hsla = gpui::rgb(0x3366ff).into();
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let state = kept(&slot, window, cx, |window, cx| {
+        brii::ColorPickerState::new(window, cx).default_value(blue)
+      });
+      brii::ColorPicker::new("accent", &state)
+        .label("Accent")
+        .swatches([gpui::red(), gpui::green()])
+        .into_any_element()
+    }
+  });
+  let state = slot.borrow().clone().unwrap();
+  (cx, state)
+}
+
+#[gpui::test]
+fn enter_on_a_swatch_picks_its_color(cx: &mut TestAppContext) {
+  let (cx, state) = open_color_picker(cx);
+
+  click(cx, "trigger");
+  // Tab from the open picker reaches the first swatch.
+  keys(cx, "tab");
+  press(cx, "enter");
+  draw(cx);
+  let value = cx.update(|_, cx| state.read(cx).value());
+  assert_eq!(
+    value.map(|c| c.to_rgb()),
+    Some(gpui::red().to_rgb()),
+    "Enter picked red"
+  );
+}
+
+#[gpui::test]
+fn closing_a_color_picker_restores_its_hex_field(cx: &mut TestAppContext) {
+  let (cx, state) = open_color_picker(cx);
+
+  click(cx, "trigger");
+  let hex = cx.update(|_, cx| state.read(cx).hex_input().clone());
+  cx.update(|window, cx| hex.update(cx, |input, cx| input.set_value("#12", window, cx)));
+  keys(cx, "escape");
+  let text = cx.update(|_, cx| hex.read(cx).value().to_string());
+  assert_eq!(
+    text.to_uppercase(),
+    "#3366FF",
+    "the field shows the color again"
+  );
+}
+
+#[gpui::test]
+fn a_color_picker_trigger_closes_its_open_panel(cx: &mut TestAppContext) {
+  let (cx, _) = open_color_picker(cx);
+
+  click(cx, "trigger");
+  assert!(shown(cx, "color-panel"));
+  let bounds = element(cx, "trigger").bounds();
+  let at = point(bounds.left() + px(1.0), bounds.center().y);
+  cx.simulate_event(gpui::MouseDownEvent {
+    button: gpui::MouseButton::Left,
+    position: at,
+    modifiers: Modifiers::default(),
+    click_count: 1,
+    first_mouse: false,
+  });
+  draw(cx);
+  cx.simulate_event(gpui::MouseUpEvent {
+    button: gpui::MouseButton::Left,
+    position: at,
+    modifiers: Modifiers::default(),
+    click_count: 1,
+  });
+  assert!(!shown(cx, "color-panel"), "the trigger closes it");
+}
+
+#[gpui::test]
+fn dismissing_a_toast_over_a_modal_keeps_the_modal_in_charge(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    div()
+      .size_full()
+      .child(Button::new("outside", "Outside"))
+      .child(
+        brii::Modal::new("m")
+          .open(true)
+          .title("Edit")
+          .child(
+            Button::new("notify", "Notify")
+              .on_click(|_, window, cx| brii::toast(brii::Toast::new("Sent"), window, cx)),
+          )
+          // Tall enough to reach under the toast.
+          .child(div().h(px(2000.0)))
+          .actions([Button::new("done", "Done")])
+          .on_close(move |_, _| note(&log, "close")),
+      )
+      .into_any_element()
+  });
+  draw(cx);
+
+  click(cx, "notify");
+  let dismiss = by_role(cx, Role::Button, "Dismiss").expect("the toast's dismiss button");
+  let modal = by_role(cx, Role::Dialog, "Edit").expect("the modal");
+  assert!(
+    modal.bounds().intersects(&dismiss.bounds()),
+    "the toast is over the modal"
+  );
+  let at = dismiss.bounds().center();
+  cx.simulate_event(gpui::MouseDownEvent {
+    button: gpui::MouseButton::Left,
+    position: at,
+    modifiers: Modifiers::default(),
+    click_count: 1,
+    first_mouse: false,
+  });
+  draw(cx);
+  cx.simulate_event(gpui::MouseUpEvent {
+    button: gpui::MouseButton::Left,
+    position: at,
+    modifiers: Modifiers::default(),
+    click_count: 1,
+  });
+  draw(cx);
+  assert!(
+    by_role(cx, Role::Status, "Sent").is_none(),
+    "the toast closed"
+  );
+  assert!(logged(&log).is_empty(), "the press did not reach the modal");
+
+  let inside = |cx: &mut VisualTestContext| focus_within(cx, "brii::components::modal::Modal");
+  for key in [
+    "tab",
+    "tab",
+    "tab",
+    "tab",
+    "shift-tab",
+    "shift-tab",
+    "shift-tab",
+    "shift-tab",
+  ] {
+    keys(cx, key);
+    assert!(inside(cx), "{key} stays inside the modal");
+    assert_ne!(element(cx, "outside").focused(), Some(true));
+  }
+  keys(cx, "escape");
+  assert_eq!(logged(&log), ["close"], "Escape still reaches the modal");
+}
+
+#[gpui::test]
+fn closing_a_color_picker_keeps_a_see_through_hex(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::ColorPickerState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let state = kept(&slot, window, cx, |window, cx| {
+        brii::ColorPickerState::new(window, cx).default_value(gpui::red().opacity(0.5))
+      });
+      brii::ColorPicker::new("accent", &state).into_any_element()
+    }
+  });
+  let state = slot.borrow().clone().unwrap();
+
+  click(cx, "trigger");
+  keys(cx, "escape");
+  let hex = cx.update(|_, cx| state.read(cx).hex_input().read(cx).value().to_string());
+  assert_eq!(hex.to_uppercase(), "#FF000080", "the field keeps the alpha");
+}
+
+#[gpui::test]
+fn disabling_an_open_picker_closes_it_for_good(cx: &mut TestAppContext) {
+  let disabled = Rc::new(Cell::new(false));
+  let calendar = Rc::new(RefCell::new(None::<Entity<brii::CalendarState>>));
+  let color = Rc::new(RefCell::new(None::<Entity<brii::ColorPickerState>>));
+  let (cx, _, harness) = open(cx, {
+    let (disabled, calendar, color) = (disabled.clone(), calendar.clone(), color.clone());
+    move |_, window, cx| {
+      let calendar = kept(&calendar, window, cx, brii::CalendarState::new);
+      let color = kept(&color, window, cx, brii::ColorPickerState::new);
+      div()
+        .flex()
+        .gap(px(400.0))
+        .child(brii::DatePicker::new("ship-on", &calendar).disabled(disabled.get()))
+        .child(brii::ColorPicker::new("accent", &color).disabled(disabled.get()))
+        .into_any_element()
+    }
+  });
+  let set = |cx: &mut VisualTestContext, value: bool| {
+    disabled.set(value);
+    cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+    draw(cx);
+  };
+
+  let triggers = cx.update(|window, _| {
+    snapshots(window)
+      .into_iter()
+      .filter(|element| element.path().last() == Some(&ElementId::Name("trigger".into())))
+      .map(|element| element.bounds().center())
+      .collect::<Vec<_>>()
+  });
+  let mut triggers = triggers;
+  // Left to right: the date picker, then the color picker.
+  triggers.sort_by(|a, b| a.x.partial_cmp(&b.x).unwrap());
+  assert_eq!(triggers.len(), 2, "both pickers' triggers");
+  for (at, panel) in triggers.into_iter().zip(["calendar-panel", "color-panel"]) {
+    cx.simulate_click(at, Modifiers::default());
+    draw(cx);
+    assert!(shown(cx, panel));
+    set(cx, true);
+    assert!(!shown(cx, panel));
+    set(cx, false);
+    assert!(!shown(cx, panel), "{panel} stays closed once enabled again");
+  }
+}
+
+#[gpui::test]
+fn disabling_a_color_picker_restores_its_hex_field(cx: &mut TestAppContext) {
+  let disabled = Rc::new(Cell::new(false));
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::ColorPickerState>>));
+  let (cx, _, harness) = open(cx, {
+    let (disabled, slot) = (disabled.clone(), slot.clone());
+    move |_, window, cx| {
+      let state = kept(&slot, window, cx, |window, cx| {
+        brii::ColorPickerState::new(window, cx).default_value(gpui::Hsla::from(gpui::rgb(0x3366ff)))
+      });
+      brii::ColorPicker::new("accent", &state)
+        .disabled(disabled.get())
+        .into_any_element()
+    }
+  });
+  let state = slot.borrow().clone().unwrap();
+
+  click(cx, "trigger");
+  let hex = cx.update(|_, cx| state.read(cx).hex_input().clone());
+  cx.update(|window, cx| hex.update(cx, |input, cx| input.set_value("#12", window, cx)));
+  disabled.set(true);
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  draw(cx);
+  let text = cx.update(|_, cx| hex.read(cx).value().to_string());
+  assert_eq!(text.to_uppercase(), "#3366FF");
+}
