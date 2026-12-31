@@ -90,7 +90,10 @@ fn key_delta(event: &KeyDownEvent, rtl: bool, step: f32, range: f32) -> Option<f
 /// the wrong way round, as after a new maximum below the range, or that are not numbers, take no
 /// move.
 fn move_to(target: f32, now: f32, lowest: f32, highest: f32) -> Option<f32> {
-  if !(lowest <= highest) || !target.is_finite() || !now.is_finite() {
+  let ordered = lowest
+    .partial_cmp(&highest)
+    .is_some_and(|order| order.is_le());
+  if !ordered || !target.is_finite() || !now.is_finite() {
     return None;
   }
   Some(target.clamp(lowest, highest) - now)
