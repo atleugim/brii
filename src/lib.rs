@@ -34,6 +34,6 @@ pub use gpui_base::input::{InputEvent, InputState, TextareaState};
 pub use gpui_base::slider::{SliderEvent, SliderState, SliderValue};
 pub use gpui_base::{
   CalendarEvent, CalendarState, ColorPickerEvent, ColorPickerState, Date, HourCycle, OtpEvent,
-  OtpState, TimeFieldEvent, TimeFieldState, TimePrecision,
+  OtpState, TimeFieldEvent, TimeFieldState, TimePrecision, TreeEvent, TreeItem, TreeState,
 };
 pub use jiff::civil::Time;

@@ -54,7 +54,7 @@ Switch themes at any time with `brii::set_theme`.
 | Actions | `Button`, `ButtonGroup`, `Link`, `Menu` |
 | Forms | `TextField`, `TextArea`, `NumberField`, `TimeField`, `PinInput`, `Combobox`, `DatePicker`, `ColorPicker`, `Checkbox`, `RadioGroup`, `Switch`, `Select`, `Slider`, `RangeSlider`, `DropZone` |
 | Data | `DataTable`, `IndexTable`, `ResourceList`, `Filters` |
-| Navigation | `Tabs`, `Pagination` |
+| Navigation | `Tabs`, `Pagination`, `Breadcrumbs`, `Stepper`, `NavigationList`, `Tree` |
 | Overlays | `Modal`, `Sheet`, `Popover`, `Menu`, `Tooltip` |
 | Feedback | `Badge`, `Banner`, `Toast`, `InlineError`, `ProgressBar`, `Spinner`, `Skeleton`, `EmptyState` |
 | Media | `Icon`, `Kbd`, `Avatar`, `Thumbnail`, `VideoThumbnail`, `MediaCard`, `Tag` |

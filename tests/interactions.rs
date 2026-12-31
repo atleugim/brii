@@ -4107,3 +4107,283 @@ fn the_wheel_scrolls_past_a_media_card_dismiss_button(cx: &mut TestAppContext) {
     "the page scrolls under the pointer"
   );
 }
+
+#[gpui::test]
+fn breadcrumbs_link_back_up_and_name_the_current_page(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let (products, shoes) = (log.clone(), log.clone());
+    brii::Breadcrumbs::new("path")
+      .link("Products", move |_, _| note(&products, "products"))
+      .link("Shoes", move |_, _| note(&shoes, "shoes"))
+      .current("Trail runner")
+      .into_any_element()
+  });
+
+  assert!(by_role(cx, Role::Navigation, "Breadcrumbs").is_some());
+  let current = by_role(cx, Role::ListItem, "Trail runner").expect("the current page");
+  assert_eq!(current.description(), Some("Current page"));
+  click(cx, ("link", 1usize));
+  assert_eq!(logged(&log), ["shoes"]);
+}
+
+#[gpui::test]
+fn a_stepper_says_where_the_person_is_and_goes_back_only_to_steps_done(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    div()
+      .w(px(640.0))
+      .child(
+        brii::Stepper::new("checkout")
+          .steps(["Cart", "Shipping", "Payment"])
+          .current(1)
+          .on_select(move |step, _, _| note(&log, format!("step {step}"))),
+      )
+      .into_any_element()
+  });
+
+  assert!(by_role(cx, Role::List, "Progress").is_some());
+  let shipping = by_role(cx, Role::ListItem, "Shipping").expect("the current step");
+  assert_eq!(shipping.description(), Some("step 2 of 3, current"));
+  let payment = by_role(cx, Role::ListItem, "Payment").expect("a step ahead");
+  assert_eq!(payment.description(), Some("step 3 of 3, not started"));
+  assert!(
+    by_role(cx, Role::Button, "Payment").is_none()
+      && by_role(cx, Role::Button, "Shipping").is_none(),
+    "only steps done can be gone back to"
+  );
+  let cart = by_role(cx, Role::Button, "Cart").expect("a step done");
+  assert_eq!(cart.description(), Some("step 1 of 3, completed"));
+  click_at(cx, &cart);
+  assert_eq!(logged(&log), ["step 0"]);
+}
+
+#[gpui::test]
+fn a_navigation_list_selects_places_and_opens_the_ones_under_them(cx: &mut TestAppContext) {
+  use brii::{NavigationItem, NavigationList, NavigationSection};
+  let selected = Rc::new(RefCell::new(gpui::SharedString::from("home")));
+  let (cx, log, _) = open(cx, {
+    let selected = selected.clone();
+    move |log, _, cx| {
+      let view = cx.entity();
+      let (log, selected) = (log.clone(), selected.clone());
+      div()
+        .w(px(240.0))
+        .child(
+          NavigationList::new("main")
+            .section(
+              NavigationSection::new().items([
+                NavigationItem::new("home", "Home").icon(brii::IconName::Inbox),
+                NavigationItem::new("orders", "Orders")
+                  .badge("12")
+                  .children([NavigationItem::new("drafts", "Drafts")]),
+                NavigationItem::new("reports", "Reports").disabled(true),
+              ]),
+            )
+            .section(
+              NavigationSection::new()
+                .title("Sales channels")
+                .items([NavigationItem::new("store", "Online store")]),
+            )
+            .selected(selected.borrow().clone())
+            .on_select({
+              let selected = selected.clone();
+              move |value, _, cx| {
+                note(&log, value.to_string());
+                *selected.borrow_mut() = value.clone();
+                view.update(cx, |_, cx| cx.notify());
+              }
+            }),
+        )
+        .into_any_element()
+    }
+  });
+
+  assert!(by_role(cx, Role::Navigation, "Main").is_some());
+  assert!(by_role(cx, Role::Heading, "Sales channels").is_some());
+  assert_eq!(
+    by_role(cx, Role::Button, "Home").and_then(|home| home.selected()),
+    Some(true)
+  );
+  assert!(
+    by_role(cx, Role::Button, "Drafts").is_none(),
+    "closed until Orders is picked"
+  );
+  let orders = by_role(cx, Role::Button, "Orders").expect("a place");
+  click_at(cx, &orders);
+  let drafts = by_role(cx, Role::Button, "Drafts").expect("open under Orders");
+  click_at(cx, &drafts);
+  assert!(
+    by_role(cx, Role::Button, "Drafts").is_some(),
+    "stays open while a child is picked"
+  );
+  let reports = by_role(cx, Role::Button, "Reports").expect("a disabled place");
+  click_at(cx, &reports);
+  assert_eq!(logged(&log), ["orders", "drafts"]);
+}
+
+#[gpui::test]
+fn a_tree_opens_folders_and_moves_with_the_keyboard(cx: &mut TestAppContext) {
+  use brii::{TreeItem, TreeState};
+  let slot = Rc::new(RefCell::new(None::<Entity<TreeState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, _, cx| {
+      let files = slot
+        .borrow_mut()
+        .get_or_insert_with(|| {
+          cx.new(|cx| {
+            TreeState::new(cx).items([
+              TreeItem::new("src", "src").children([
+                TreeItem::new("src/lib.rs", "lib.rs"),
+                TreeItem::new("src/main.rs", "main.rs"),
+              ]),
+              TreeItem::new("README.md", "README.md"),
+            ])
+          })
+        })
+        .clone();
+      brii::Tree::new(&files)
+        .w(px(240.0))
+        .h(px(200.0))
+        .into_any_element()
+    }
+  });
+  let files = slot.borrow().clone().expect("the tree is drawn");
+
+  let src = by_role(cx, Role::TreeItem, "src").expect("a folder");
+  assert!(
+    by_role(cx, Role::TreeItem, "lib.rs").is_none(),
+    "folders start closed"
+  );
+  click_at(cx, &src);
+  assert!(
+    by_role(cx, Role::TreeItem, "lib.rs").is_some(),
+    "a click opens a folder"
+  );
+  keys(cx, "down");
+  assert_eq!(
+    cx.update(|_, cx| files.read(cx).selected_item().map(|item| item.id.clone())),
+    Some("src/lib.rs".into())
+  );
+  keys(cx, "up left");
+  assert!(
+    by_role(cx, Role::TreeItem, "lib.rs").is_none(),
+    "Left closes the folder"
+  );
+}
+
+#[gpui::test]
+fn tab_reaches_a_named_tree_and_the_arrows_move_in_it(cx: &mut TestAppContext) {
+  use brii::{TreeItem, TreeState};
+  use gpui::Focusable as _;
+  let slot = Rc::new(RefCell::new(None::<Entity<TreeState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, _, cx| {
+      let files = slot
+        .borrow_mut()
+        .get_or_insert_with(|| {
+          cx.new(|cx| {
+            TreeState::new(cx).items([TreeItem::new("a", "a.rs"), TreeItem::new("b", "b.rs")])
+          })
+        })
+        .clone();
+      div()
+        .flex()
+        .flex_col()
+        .child(Button::new("before", "Before"))
+        .child(
+          brii::Tree::new(&files)
+            .label("Files")
+            .w(px(240.0))
+            .h(px(120.0)),
+        )
+        .into_any_element()
+    }
+  });
+  let files = slot.borrow().clone().expect("the tree is drawn");
+
+  keys(cx, "tab tab");
+  assert!(
+    cx.update(|window, cx| files.read(cx).focus_handle(cx).is_focused(window)),
+    "Tab lands on the tree"
+  );
+  keys(cx, "down down");
+  assert_eq!(
+    cx.update(|_, cx| files.read(cx).selected_item().map(|item| item.id.clone())),
+    Some("b".into())
+  );
+  assert!(
+    by_role(cx, Role::Group, "Files").is_some(),
+    "the label names the tree"
+  );
+}
+
+#[gpui::test]
+fn a_navigation_list_opens_every_level_above_the_selected_place(cx: &mut TestAppContext) {
+  use brii::{NavigationItem, NavigationList, NavigationSection};
+  let (cx, _, _) = open(cx, |_, _, _| {
+    NavigationList::new("main")
+      .section(
+        NavigationSection::new().items([NavigationItem::new("orders", "Orders")
+          .children([NavigationItem::new("drafts", "Drafts")
+            .children([NavigationItem::new("old", "Old drafts")])])]),
+      )
+      .selected("old")
+      .into_any_element()
+  });
+
+  assert!(by_role(cx, Role::Button, "Drafts").is_some());
+  assert_eq!(
+    by_role(cx, Role::Button, "Old drafts").and_then(|old| old.selected()),
+    Some(true),
+    "a place two levels down shows, selected"
+  );
+}
+
+#[gpui::test]
+fn a_stepper_stays_inside_a_narrow_container(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .w(px(320.0))
+      .child(
+        brii::Stepper::new("checkout")
+          .steps([
+            "Shopping cart",
+            "Shipping address",
+            "Payment method",
+            "Review the order",
+          ])
+          .current(1),
+      )
+      .into_any_element()
+  });
+
+  let last = by_role(cx, Role::ListItem, "Review the order").expect("the last step");
+  assert!(
+    last.bounds().right() <= px(320.0),
+    "the last step ends at {:?}, past the container",
+    last.bounds().right()
+  );
+}
+
+#[gpui::test]
+fn a_navigation_row_says_its_badge_and_any_value_is_a_safe_id(cx: &mut TestAppContext) {
+  use brii::{NavigationItem, NavigationList, NavigationSection};
+  let (cx, _, _) = open(cx, |_, _, _| {
+    NavigationList::new("main")
+      .section(NavigationSection::new().title("Settings").items([
+        NavigationItem::new("orders", "Orders").badge("12"),
+        NavigationItem::new("title", "Title"),
+      ]))
+      .into_any_element()
+  });
+
+  assert_eq!(
+    by_role(cx, Role::Button, "Orders").and_then(|orders| orders.description().map(str::to_owned)),
+    Some("12".to_owned()),
+    "assistive technology hears the badge"
+  );
+  assert!(by_role(cx, Role::Heading, "Settings").is_some());
+  assert!(by_role(cx, Role::Button, "Title").is_some());
+}
