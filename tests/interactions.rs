@@ -4387,3 +4387,206 @@ fn a_navigation_row_says_its_badge_and_any_value_is_a_safe_id(cx: &mut TestAppCo
   assert!(by_role(cx, Role::Heading, "Settings").is_some());
   assert!(by_role(cx, Role::Button, "Title").is_some());
 }
+
+fn open_alert(cx: &mut TestAppContext) -> (&mut VisualTestContext, Log) {
+  let open_now = Rc::new(Cell::new(false));
+  let (cx, log, _) = open(cx, move |log, _, cx| {
+    let view = cx.entity();
+    let (opener, confirmer, canceller) = (open_now.clone(), open_now.clone(), open_now.clone());
+    let (confirmed, cancelled) = (log.clone(), log.clone());
+    let (view_confirm, view_cancel) = (view.clone(), view.clone());
+    div()
+      .size_full()
+      .child(Button::new("show", "Delete…").on_click(move |_, _, cx| {
+        opener.set(true);
+        view.update(cx, |_, cx| cx.notify());
+      }))
+      .child(
+        brii::AlertDialog::new("delete")
+          .open(open_now.get())
+          .title("Delete 3 products?")
+          .description("This can't be undone.")
+          .confirm("Delete", move |_, cx| {
+            note(&confirmed, "delete");
+            confirmer.set(false);
+            view_confirm.update(cx, |_, cx| cx.notify());
+          })
+          .on_cancel(move |_, cx| {
+            note(&cancelled, "cancel");
+            canceller.set(false);
+            view_cancel.update(cx, |_, cx| cx.notify());
+          }),
+      )
+      .into_any_element()
+  });
+  (cx, log)
+}
+
+fn alert_shown(cx: &mut VisualTestContext) -> bool {
+  by_role(cx, Role::AlertDialog, "Delete 3 products?").is_some_and(|alert| alert.visible())
+}
+
+#[gpui::test]
+fn an_alert_dialog_waits_for_an_answer_and_reaches_cancel_first(cx: &mut TestAppContext) {
+  let (cx, log) = open_alert(cx);
+
+  click(cx, "show");
+  assert!(alert_shown(cx), "it opens");
+  let alert = by_role(cx, Role::AlertDialog, "Delete 3 products?").expect("an alert dialog");
+  assert_eq!(alert.description(), Some("This can't be undone."));
+
+  press(cx, "enter");
+  cx.simulate_click(point(px(4.0), px(4.0)), Modifiers::default());
+  draw(cx);
+  assert!(
+    logged(&log).is_empty(),
+    "neither Enter nor the backdrop answers it"
+  );
+  assert!(alert_shown(cx));
+
+  keys(cx, "tab");
+  assert_eq!(
+    element(cx, "cancel").focused(),
+    Some(true),
+    "Tab reaches Cancel first"
+  );
+  keys(cx, "escape");
+  draw(cx);
+  assert_eq!(logged(&log), ["cancel"]);
+  assert!(!alert_shown(cx));
+  assert_eq!(element(cx, "show").focused(), Some(true), "focus goes back");
+
+  click(cx, "show");
+  click(cx, "confirm");
+  assert_eq!(logged(&log), ["cancel", "delete"]);
+}
+
+#[gpui::test]
+fn a_hover_card_opens_after_the_pointer_rests_and_closes_after_it_leaves(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .pt(px(200.0))
+      .pl(px(100.0))
+      .child(
+        brii::HoverCard::new("ada", Link::new("ada-link", "Ada Lovelace"))
+          .child(brii::paragraph("Wrote the first program.")),
+      )
+      .into_any_element()
+  });
+
+  let link = element(cx, "ada-link");
+  cx.simulate_mouse_move(link.bounds().center(), None, Modifiers::default());
+  cx.executor().advance_clock(Duration::from_millis(100));
+  draw(cx);
+  assert!(!shown(cx, "brii-hover-card"), "not on a passing pointer");
+  cx.executor().advance_clock(Duration::from_secs(1));
+  draw(cx);
+  assert!(
+    shown(cx, "brii-hover-card"),
+    "the card opens once the pointer rests"
+  );
+  assert!(text_shown(cx, "Wrote the first program."));
+
+  cx.simulate_mouse_move(point(px(4.0), px(4.0)), None, Modifiers::default());
+  cx.executor().advance_clock(Duration::from_secs(1));
+  draw(cx);
+  assert!(
+    !shown(cx, "brii-hover-card"),
+    "it closes after the pointer leaves"
+  );
+}
+
+fn right_click(cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>) {
+  cx.simulate_event(gpui::MouseDownEvent {
+    button: gpui::MouseButton::Right,
+    position: at,
+    click_count: 1,
+    ..Default::default()
+  });
+  cx.simulate_event(gpui::MouseUpEvent {
+    button: gpui::MouseButton::Right,
+    position: at,
+    click_count: 1,
+    ..Default::default()
+  });
+  draw(cx);
+}
+
+fn open_context_menu(cx: &mut TestAppContext) -> (&mut VisualTestContext, Log) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let (rename, delete) = (log.clone(), log.clone());
+    div()
+      .p(px(40.0))
+      .child(
+        brii::ContextMenu::new(
+          "file-menu",
+          div()
+            .w(px(200.0))
+            .h(px(40.0))
+            .child(Button::new("file", "notes.txt")),
+        )
+        .items([
+          brii::MenuItem::action("Rename", move |_, _| note(&rename, "rename")),
+          brii::MenuItem::separator(),
+          brii::MenuItem::action("Delete", move |_, _| note(&delete, "delete"))
+            .tone(brii::Tone::Critical),
+        ]),
+      )
+      .into_any_element()
+  });
+  (cx, log)
+}
+
+fn context_menu_shown(cx: &mut VisualTestContext) -> bool {
+  draw(cx);
+  cx.update(|window, _| {
+    snapshots(window)
+      .into_iter()
+      .any(|node| node.role() == Some(Role::MenuItem) && node.label() == Some("Rename"))
+  })
+}
+
+#[gpui::test]
+fn a_context_menu_opens_at_the_pointer_and_runs_the_picked_action(cx: &mut TestAppContext) {
+  let (cx, log) = open_context_menu(cx);
+
+  assert!(!context_menu_shown(cx));
+  let file = element(cx, "file");
+  right_click(cx, file.bounds().center());
+  assert!(context_menu_shown(cx), "a right click opens it");
+  let rename = by_role(cx, Role::MenuItem, "Rename").expect("an action");
+  assert_eq!(rename.focused(), Some(true), "the first action takes focus");
+  assert!(
+    (rename.bounds().origin.y - file.bounds().center().y).abs() < px(24.0),
+    "it opens at the pointer"
+  );
+  keys(cx, "down");
+  assert_eq!(
+    by_role(cx, Role::MenuItem, "Delete").and_then(|delete| delete.focused()),
+    Some(true),
+    "Down skips the separator"
+  );
+  press(cx, "enter");
+  assert_eq!(logged(&log), ["delete"]);
+  assert!(!context_menu_shown(cx), "picking closes it");
+}
+
+#[gpui::test]
+fn a_context_menu_opens_from_the_keyboard_and_escape_gives_focus_back(cx: &mut TestAppContext) {
+  let (cx, log) = open_context_menu(cx);
+
+  keys(cx, "tab");
+  assert_eq!(element(cx, "file").focused(), Some(true));
+  keys(cx, "shift-f10");
+  assert!(context_menu_shown(cx), "Shift-F10 opens it");
+  keys(cx, "escape");
+  assert!(!context_menu_shown(cx));
+  assert_eq!(element(cx, "file").focused(), Some(true), "focus goes back");
+
+  let file = element(cx, "file");
+  right_click(cx, file.bounds().center());
+  cx.simulate_click(point(px(4.0), px(300.0)), Modifiers::default());
+  draw(cx);
+  assert!(!context_menu_shown(cx), "a press outside closes it");
+  assert!(logged(&log).is_empty());
+}
