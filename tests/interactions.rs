@@ -3257,6 +3257,10 @@ fn a_drop_zone_opens_the_file_dialog_from_the_pointer_and_the_keyboard(cx: &mut 
   assert!(cx.did_prompt_for_paths(), "a press opens the dialog");
   cx.simulate_path_prompt_response(|options| {
     assert!(options.files && !options.multiple);
+    assert_eq!(
+      options.prompt, None,
+      "the confirm button keeps the system's word"
+    );
     Some(vec!["photo.jpg".into()])
   });
   cx.run_until_parked();
@@ -3283,4 +3287,46 @@ fn a_disabled_drop_zone_takes_nothing(cx: &mut TestAppContext) {
   click_at(cx, &zone);
   assert!(!cx.did_prompt_for_paths());
   assert!(logged(&log).is_empty());
+}
+
+#[gpui::test]
+fn a_range_slider_turns_a_single_value_into_a_range(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<SliderState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, _, cx| {
+      let state = slot
+        .borrow_mut()
+        .get_or_insert_with(|| {
+          cx.new(|_| {
+            SliderState::new()
+              .min(0.0)
+              .max(100.0)
+              .step(1.0)
+              .default_value(40.0)
+          })
+        })
+        .clone();
+      brii::RangeSlider::new(&state)
+        .label("Price")
+        .into_any_element()
+    }
+  });
+  let state = slot.borrow().clone().unwrap();
+
+  draw(cx);
+  assert_eq!(range(cx, &state), (0.0, 40.0));
+  let low = by_role(cx, Role::Slider, "Price minimum").unwrap();
+  assert_eq!(
+    low.numeric_value(),
+    Some(0.0),
+    "the low thumb is at the minimum"
+  );
+  keys(cx, "tab");
+  keys(cx, "right");
+  assert_eq!(
+    range(cx, &state),
+    (1.0, 40.0),
+    "the low thumb moves on its own"
+  );
 }

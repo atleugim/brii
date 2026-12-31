@@ -141,13 +141,14 @@ impl RenderOnce for DropZone {
       }
     };
     let pick = {
-      let (take, multiple, label) = (take.clone(), self.multiple, self.label.clone());
+      let (take, multiple) = (take.clone(), self.multiple);
       move |window: &mut Window, cx: &mut App| {
         let picked = cx.prompt_for_paths(PathPromptOptions {
           files: true,
           directories: false,
           multiple,
-          prompt: Some(label.clone()),
+          // GPUI puts this on the dialog's confirm button; the system's own word fits there.
+          prompt: None,
         });
         let take = take.clone();
         window

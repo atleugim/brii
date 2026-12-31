@@ -4,7 +4,7 @@ use gpui::{
   AccessibleAction, App, Entity, FocusHandle, FontWeight, IntoElement, KeyDownEvent, MouseButton,
   Orientation, RenderOnce, Role, SharedString, Window, div, prelude::*, px, relative,
 };
-use gpui_base::slider::{SliderIndicator, SliderState, SliderThumb, SliderTrack};
+use gpui_base::slider::{SliderIndicator, SliderState, SliderThumb, SliderTrack, SliderValue};
 
 use crate::components::checkbox::focus_visible;
 use crate::components::focus::{DISABLED_OPACITY, focus_ring};
@@ -89,6 +89,14 @@ fn key_delta(event: &KeyDownEvent, rtl: bool, step: f32, range: f32) -> Option<f
 impl RenderOnce for RangeSlider {
   fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let palette = *Theme::palette(cx);
+    // A single value becomes the range from the minimum up to it, so the two thumbs never drive
+    // the same number.
+    if !self.state.read(cx).value().is_range() {
+      self.state.update(cx, |state, cx| {
+        let range = SliderValue::Range(state.min_value(), state.value().end());
+        state.set_value(range, window, cx);
+      });
+    }
     let state = self.state.read(cx);
     let fill = state.percentage();
     let value = state.value();
@@ -142,6 +150,21 @@ impl RenderOnce for RangeSlider {
           this
             .on_a11y_action(AccessibleAction::Increment, nudge(step))
             .on_a11y_action(AccessibleAction::Decrement, nudge(-step))
+            .on_a11y_action(AccessibleAction::SetValue, {
+              let state = self.state.clone();
+              move |data, window, cx| {
+                let Some(gpui::accesskit::ActionData::NumericValue(target)) = data else {
+                  return;
+                };
+                if !target.is_finite() {
+                  return;
+                }
+                // The move from here to the value asked for, which gpui-base snaps to the step
+                // and stops at the other thumb.
+                let delta = (*target as f32).clamp(lowest, highest) - now;
+                state.update(cx, |state, cx| state.step_thumb(start, delta, window, cx));
+              }
+            })
             .on_key_down(move |event, window, cx| {
               let Some(delta) = key_delta(event, rtl, step, max - min) else {
                 return;
