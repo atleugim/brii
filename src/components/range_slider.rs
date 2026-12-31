@@ -111,6 +111,18 @@ fn landing(target: f32, lowest: f32, highest: f32, min: f32, max: f32, step: f32
   Some(target.clamp(lowest, highest))
 }
 
+/// The values one thumb can take: within the slider's ends and on its own side of the other
+/// thumb, which may itself sit outside a minimum or maximum set since. The low thumb goes up to
+/// the high value, the high one down to the low value. They can come out the wrong way round,
+/// as when a new maximum falls below the low value.
+fn thumb_bounds(start: bool, low: f32, high: f32, min: f32, max: f32) -> (f32, f32) {
+  if start {
+    (min, high.min(max))
+  } else {
+    (low.max(min), max)
+  }
+}
+
 /// Sets one thumb to a value asked for directly, as assistive technology does. It reads the
 /// value and bounds now, not at the last draw: an earlier request or a new minimum or maximum may
 /// have moved things since. The value is set whole, not as a move from where the thumb was, which
@@ -124,13 +136,8 @@ pub(crate) fn set_thumb(
 ) {
   let value = state.value();
   let (min, max, step) = (state.min_value(), state.max_value(), state.step_value());
-  // Each thumb stays within the slider's ends and on its own side of the other thumb, which may
-  // itself sit outside a minimum or maximum set since.
-  let (now, lowest, highest) = if start {
-    (value.start(), min, value.end().min(max))
-  } else {
-    (value.end(), value.start().max(min), max)
-  };
+  let now = if start { value.start() } else { value.end() };
+  let (lowest, highest) = thumb_bounds(start, value.start(), value.end(), min, max);
   let Some(landing) = landing(target, lowest, highest, min, max, step) else {
     return;
   };
@@ -194,11 +201,14 @@ impl RenderOnce for RangeSlider {
     // The low thumb moves between the minimum and the high value, the high one between the low
     // value and the maximum.
     let thumb = |start: bool, focus: &FocusHandle, window: &mut Window| {
-      let (at, now, lowest, highest, name) = if start {
-        (fill.start, low, min, high, "minimum")
+      let (at, now, name) = if start {
+        (fill.start, low, "minimum")
       } else {
-        (fill.end, high, low, max, "maximum")
+        (fill.end, high, "maximum")
       };
+      // The bounds a move keeps to; when they cross, both name the one value left.
+      let (lowest, highest) = thumb_bounds(start, low, high, min, max);
+      let lowest = lowest.min(highest);
       let focused = focus_visible(focus, window);
       let nudge = |delta: f32| {
         let state = self.state.clone();
@@ -378,7 +388,16 @@ mod tests {
   use gpui::{AppContext as _, Empty, TestAppContext};
   use gpui_base::slider::SliderState;
 
-  use super::{landing, set_thumb};
+  use super::{landing, set_thumb, thumb_bounds};
+
+  #[test]
+  fn a_thumb_keeps_within_the_ends_and_its_side_of_the_other() {
+    assert_eq!(thumb_bounds(true, 20.0, 80.0, 0.0, 100.0), (0.0, 80.0));
+    assert_eq!(thumb_bounds(false, 20.0, 80.0, 0.0, 100.0), (20.0, 100.0));
+    // A new maximum of 40 under 20..80, and a new minimum of 50.
+    assert_eq!(thumb_bounds(true, 20.0, 80.0, 0.0, 40.0), (0.0, 40.0));
+    assert_eq!(thumb_bounds(false, 20.0, 80.0, 50.0, 100.0), (50.0, 100.0));
+  }
 
   /// Where a thumb lands on whole steps from 0.
   fn whole(target: f32, lowest: f32, highest: f32) -> Option<f32> {
