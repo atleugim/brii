@@ -3218,10 +3218,80 @@ fn thumbs_both_at_the_maximum_part_with_a_drag_down(cx: &mut TestAppContext) {
   assert!(low < 60.0, "the low thumb moved down: {low}");
   assert_eq!(high, 100.0);
 
-  keys(cx, "tab");
   keys(cx, "left");
   let (moved, _) = range(cx, &state);
-  assert_eq!(moved, low - 1.0, "Tab still reaches the low thumb first");
+  assert_eq!(moved, low - 1.0, "the dragged low thumb has focus");
+}
+
+#[gpui::test]
+fn a_press_on_a_range_thumb_gives_it_focus(cx: &mut TestAppContext) {
+  let (cx, state) = open_range(cx, false);
+
+  keys(cx, "tab");
+  let high = by_role(cx, Role::Slider, "Price maximum").expect("the high thumb");
+  click_at(cx, &high);
+  keys(cx, "right");
+  assert_eq!(
+    range(cx, &state),
+    (20.0, 81.0),
+    "Right moves the thumb pressed last"
+  );
+}
+
+#[gpui::test]
+fn range_thumbs_keep_their_place_in_the_tab_order(cx: &mut TestAppContext) {
+  let states = Rc::new(RefCell::new(None::<[Entity<SliderState>; 2]>));
+  let (cx, _, _) = open(cx, {
+    let states = states.clone();
+    move |_, _, cx| {
+      let [price, size] = states
+        .borrow_mut()
+        .get_or_insert_with(|| {
+          [
+            cx.new(|_| {
+              SliderState::new()
+                .min(0.0)
+                .max(100.0)
+                .default_value(40.0..60.0)
+            }),
+            // Both thumbs at the maximum, where the low one has a stand-in drawn over them.
+            cx.new(|_| {
+              SliderState::new()
+                .min(0.0)
+                .max(10.0)
+                .default_value(10.0..10.0)
+            }),
+          ]
+        })
+        .clone();
+      div()
+        .w(px(200.0))
+        .flex()
+        .flex_col()
+        .child(Button::new("before", "Before"))
+        .child(brii::RangeSlider::new(&price).label("Price"))
+        .child(brii::RangeSlider::new(&size).label("Size"))
+        .child(Button::new("after", "After"))
+        .into_any_element()
+    }
+  });
+  let [price, size] = states.borrow().clone().expect("the sliders");
+
+  keys(cx, "tab");
+  assert_eq!(element(cx, "before").focused(), Some(true));
+  // Left moves only the thumb that has focus, so each step shows where focus went.
+  for want in [
+    ((39.0, 60.0), (10.0, 10.0)),
+    ((39.0, 59.0), (10.0, 10.0)),
+    ((39.0, 59.0), (9.0, 10.0)),
+    ((39.0, 59.0), (9.0, 9.0)),
+  ] {
+    keys(cx, "tab");
+    keys(cx, "left");
+    assert_eq!((range(cx, &price), range(cx, &size)), want);
+  }
+  keys(cx, "tab");
+  assert_eq!(element(cx, "after").focused(), Some(true));
 }
 
 #[gpui::test]

@@ -173,17 +173,23 @@ impl RenderOnce for RangeSlider {
       .use_keyed_state(
         ("brii-range-slider", self.state.entity_id()),
         cx,
-        // Low first in the tab order, whichever thumb is drawn last.
-        |_, cx| {
-          [
-            cx.focus_handle().tab_index(0),
-            cx.focus_handle().tab_index(1),
-          ]
-        },
+        |_, cx| [cx.focus_handle(), cx.focus_handle()],
       )
       .read(cx)
       .clone();
     let label = self.label.clone().unwrap_or_else(|| "Range".into());
+
+    // A press focuses the thumb it lands on. Where thumbs overlap every one under the pointer
+    // hears it, in the order they are drawn, so the one on top, which also takes the drag, is
+    // focused last and keeps it.
+    let take_focus = |focus: &FocusHandle| {
+      let focus = focus.clone();
+      move |event: &gpui::MouseDownEvent, window: &mut Window, cx: &mut App| {
+        if event.button == MouseButton::Left {
+          window.focus(&focus, cx);
+        }
+      }
+    };
 
     // The low thumb moves between the minimum and the high value, the high one between the low
     // value and the maximum.
@@ -216,6 +222,7 @@ impl RenderOnce for RangeSlider {
         .when(!disabled, |this| {
           let state = self.state.clone();
           this
+            .capture_any_mouse_down(take_focus(focus))
             .on_a11y_action(AccessibleAction::Increment, nudge(step))
             .on_a11y_action(AccessibleAction::Decrement, nudge(-step))
             .on_a11y_action(AccessibleAction::SetValue, {
@@ -254,15 +261,29 @@ impl RenderOnce for RangeSlider {
           this.shadow(vec![focus_ring(palette.focus_ring)])
         })
     };
-    let low_thumb = thumb(true, &handles[0], window).into_any_element();
-    let high_thumb = thumb(false, &handles[1], window).into_any_element();
-    // The thumb drawn last takes a press where they overlap. With both at the maximum only the
-    // low one can move, so it goes last; otherwise the high one does.
-    let thumbs = if fill.start >= fill.end && fill.end >= 1.0 {
-      [high_thumb, low_thumb]
-    } else {
-      [low_thumb, high_thumb]
-    };
+    let low_thumb = thumb(true, &handles[0], window);
+    let high_thumb = thumb(false, &handles[1], window);
+    // With both thumbs at the maximum only the low one can move, but the high one is drawn on top
+    // and would take the press. A bare stand-in for the low thumb goes over both: it starts the
+    // low thumb's drag and focuses it. It has no focus of its own and no role, so the tab order
+    // and what assistive technology hears stay as they are.
+    let stacked = (!disabled && fill.start >= fill.end && fill.end >= 1.0).then(|| {
+      div().id("brii-range-stacked").absolute().inset_0().child(
+        SliderThumb::new(&self.state)
+          .start(true)
+          .capture_any_mouse_down(take_focus(&handles[0]))
+          .absolute()
+          .top(px((BAR_HEIGHT - THUMB) / 2.0))
+          .map(|this| {
+            if rtl {
+              this.right(relative(1.0)).mr(px(-THUMB / 2.0))
+            } else {
+              this.left(relative(1.0)).ml(px(-THUMB / 2.0))
+            }
+          })
+          .size(px(THUMB)),
+      )
+    });
 
     let release = |state: &Entity<SliderState>| {
       let state = state.clone();
@@ -272,7 +293,6 @@ impl RenderOnce for RangeSlider {
     };
     let slider = div()
       .id(("brii-range-slider", self.state.entity_id()))
-      .tab_group()
       .flex()
       .w_full()
       .when(disabled, |this| this.opacity(DISABLED_OPACITY))
@@ -312,7 +332,9 @@ impl RenderOnce for RangeSlider {
                   .rounded(Radius::Full.px())
                   .bg(palette.brand),
               )
-              .children(thumbs),
+              .child(low_thumb)
+              .child(high_thumb)
+              .children(stacked),
           ),
       );
 
