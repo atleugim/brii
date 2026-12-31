@@ -69,7 +69,7 @@ impl RenderOnce for Slider {
     let state = self.state.read(cx);
     let fill = state.percentage().end;
     let value = state.value().end();
-    let precision = precision(state.step_value(), state.min_value());
+    let precision = precision(value, state.step_value(), state.min_value());
     // gpui-base maps the pointer and the arrow keys from the right in a right-to-left layout.
     let rtl = gpui_base::LayoutDirection::global(cx).is_rtl();
     let disabled = self.disabled;
@@ -172,19 +172,26 @@ impl RenderOnce for Slider {
   }
 }
 
-/// How many decimals a value can need: as many as the step and the minimum have, as every value
-/// is the minimum plus whole steps, or two for a slider without steps.
-fn precision(step: f32, min: f32) -> usize {
+/// How many decimals `value` needs. A value on the step grid, the minimum plus whole steps, needs
+/// as many as the step and the minimum have, which also hides float noise; one off the grid, as a
+/// value the app set or a maximum the steps do not reach, needs its own, up to six. A slider
+/// without steps shows two.
+fn precision(value: f32, step: f32, min: f32) -> usize {
+  const MAX: usize = 6;
   let decimals = |number: f32| {
     let number = number.abs().to_string();
     number
       .split_once('.')
       .map_or(0, |(_, decimals)| decimals.len())
   };
-  if step.is_finite() && step > 0.0 {
-    decimals(step).max(decimals(min)).min(6)
+  if !(step.is_finite() && step > 0.0) {
+    return 2;
+  }
+  let steps = (value - min) / step;
+  if (steps - steps.round()).abs() < 1e-3 {
+    decimals(step).max(decimals(min)).min(MAX)
   } else {
-    2
+    decimals(value).min(MAX)
   }
 }
 
@@ -206,7 +213,7 @@ mod tests {
   use super::{format_value, precision};
 
   fn shown(value: f32, step: f32, min: f32) -> String {
-    format_value(value, precision(step, min))
+    format_value(value, precision(value, step, min))
   }
 
   #[test]
@@ -224,6 +231,21 @@ mod tests {
     assert_eq!(shown(0.999, 0.001, 0.0), "0.999");
     assert_eq!(shown(0.015, 0.01, 0.005), "0.015");
     assert_eq!(shown(-2.5, 0.5, -10.0), "-2.5");
+  }
+
+  #[test]
+  fn values_off_the_step_grid_keep_their_own_decimals() {
+    assert_eq!(shown(0.25, 1.0, 0.0), "0.25", "a value the app set");
+    assert_eq!(
+      shown(1.25, 1.0, 0.0),
+      "1.25",
+      "a maximum the steps do not reach"
+    );
+    assert_eq!(
+      shown(0.1 + 0.2, 0.1, 0.0),
+      "0.3",
+      "float noise on the grid is hidden"
+    );
   }
 
   #[test]
