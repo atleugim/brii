@@ -81,7 +81,6 @@ pub struct DataTable {
   rows: Vec<Vec<SharedString>>,
   sort: Option<(usize, SortDirection)>,
   on_sort: Option<SortHandler>,
-  /// Rows to pick, for [`IndexTable`](super::IndexTable).
   pub(crate) selection: Selection,
   pub(crate) names: Names,
 }

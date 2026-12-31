@@ -62,8 +62,11 @@ impl Selection {
   }
 
   /// The picked items among `total`, in order, leaving out any past the end: one copy for all
-  /// the rows to share.
+  /// the rows to share. None without a listener, since nothing can be picked then.
   pub(crate) fn picked(&self, total: usize) -> Picked {
+    if self.on_select.is_none() {
+      return Picked(Rc::from([]));
+    }
     Picked(
       self
         .selected
@@ -101,7 +104,6 @@ impl Picked {
   }
 }
 
-/// The set with `ix` turned on or off.
 pub(crate) fn toggled(picked: &[usize], ix: usize, on: bool) -> Vec<usize> {
   let mut next: Vec<usize> = picked.iter().copied().filter(|item| *item != ix).collect();
   if on {
@@ -135,7 +137,6 @@ pub(crate) fn select_all(
     })
 }
 
-/// The box that picks one item, named for it.
 pub(crate) fn select_one(
   ix: usize,
   name: &str,

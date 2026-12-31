@@ -3726,3 +3726,68 @@ fn two_lists_and_two_tables_side_by_side_each_reach_assistive_technology(cx: &mu
   });
   assert_eq!(boxes, 4, "a box for all rows in each list and table");
 }
+
+#[gpui::test]
+fn a_selection_without_a_listener_shows_nothing_picked(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .flex()
+      .flex_col()
+      .child(
+        brii::ResourceList::new("customers")
+          .resource_name("customer", "customers")
+          .items([brii::ResourceItem::new("Mae Jemison")])
+          .selected([0])
+          .bulk_actions([Button::new("tag", "Add tag").into_any_element()]),
+      )
+      .child(
+        brii::IndexTable::new("orders")
+          .columns([brii::DataColumn::new("Order")])
+          .rows([["#1001"]])
+          .selected([0])
+          .bulk_actions([Button::new("archive", "Archive").into_any_element()]),
+      )
+      .into_any_element()
+  });
+
+  assert!(
+    !text_shown(cx, "1 selected"),
+    "nothing can be picked, so nothing is"
+  );
+  assert!(text_shown(cx, "Showing 1 customer"));
+  assert!(by_role(cx, Role::Button, "Add tag").is_none());
+  assert!(by_role(cx, Role::Button, "Archive").is_none());
+}
+
+#[gpui::test]
+fn an_index_table_ignores_picks_past_its_rows_and_has_nothing_to_pick_when_empty(
+  cx: &mut TestAppContext,
+) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    let table = |id: &'static str| {
+      brii::IndexTable::new(id)
+        .columns([brii::DataColumn::new("Order")])
+        .on_select(|_, _, _| {})
+    };
+    div()
+      .flex()
+      .flex_col()
+      .child(
+        table("one")
+          .resource_name("order", "orders")
+          .rows([["#1001"]])
+          .selected([0, 5]),
+      )
+      .child(table("none").resource_name("draft", "drafts"))
+      .into_any_element()
+  });
+
+  assert!(
+    text_shown(cx, "1 selected"),
+    "the pick past the rows does not count"
+  );
+  let all = by_role(cx, Role::CheckBox, "Select all orders").expect("the box for all rows");
+  assert_eq!(all.checked(), Some(true), "the one row is all of them");
+  let none = by_role(cx, Role::CheckBox, "Select all drafts").expect("the box for all rows");
+  assert_eq!(none.disabled(), Some(true), "there is nothing to pick");
+}
