@@ -94,7 +94,12 @@ impl RenderOnce for DatePicker {
     let size = ControlSize::Base;
     let calendar = self.state;
     let date = calendar.read(cx).date();
-    let picker = window.use_keyed_state((self.id.clone(), "picker"), cx, |window, cx| {
+    // Keyed by the calendar too, so a new calendar gets its own subscription.
+    let key = (
+      self.id.clone(),
+      SharedString::from(format!("picker-{}", calendar.entity_id())),
+    );
+    let picker = window.use_keyed_state(key, cx, |window, cx| {
       // A pick closes the calendar and hands focus back to the field, the same day picked again
       // too; a date the app sets changes only what the field shows.
       let picks = cx.subscribe_in(
@@ -130,12 +135,16 @@ impl RenderOnce for DatePicker {
           picker.open = open;
           cx.notify();
         });
-        let target = if open {
-          calendar.read(cx).focus_handle.clone()
-        } else {
-          focus.clone()
-        };
-        window.defer(cx, move |window, cx| target.focus(window, cx));
+        let calendar_focus = calendar.read(cx).focus_handle.clone();
+        let focus = focus.clone();
+        window.defer(cx, move |window, cx| {
+          if open {
+            calendar_focus.focus(window, cx);
+          } else if window.focused(cx).is_none() || calendar_focus.contains_focused(window, cx) {
+            // Back to the field, unless the press that closed the calendar put focus elsewhere.
+            focus.focus(window, cx);
+          }
+        });
       }
     };
 
@@ -151,7 +160,6 @@ impl RenderOnce for DatePicker {
     let trigger = div()
       .id("trigger")
       .test_support()
-      .relative()
       .flex()
       .items_center()
       .gap(Space::Small300.px())
@@ -181,8 +189,8 @@ impl RenderOnce for DatePicker {
           .size(IconSize::Small)
           .color(palette.text_secondary),
       )
-      .child(div().flex_1().child(readable_once("value", shown.clone())))
-      .child(trigger_area.marker());
+      .child(div().flex_1().child(readable_once("value", shown.clone())));
+    let trigger = trigger_area.around(trigger);
 
     let popup = open.then(|| {
       let close = set_open.clone();

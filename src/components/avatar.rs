@@ -108,8 +108,12 @@ impl RenderOnce for Avatar {
     let avatar = gpui_base::Avatar::new()
       .size_full()
       .when_some(self.source, |this, source| {
+        let mut image = AvatarImage::new(source);
+        // GPUI keeps an image's loading state only under an id of its own; with none the
+        // initials never show while it loads.
+        image.interactivity().element_id = Some("picture".into());
         this.image(
-          AvatarImage::new(source)
+          image
             .size_full()
             .rounded(Radius::Full.px())
             .object_fit(ObjectFit::Cover)

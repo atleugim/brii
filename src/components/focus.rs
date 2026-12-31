@@ -4,8 +4,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-  App, Bounds, BoxShadow, ElementId, FocusHandle, Hsla, IntoElement, Pixels, Point, Styled as _,
-  Window, canvas, point, px,
+  App, Bounds, BoxShadow, ElementId, FocusHandle, Hsla, IntoElement, ParentElement as _, Pixels,
+  Point, Styled as _, Window, canvas, div, point, px,
 };
 
 pub(crate) const RING_WIDTH: f32 = 2.0;
@@ -22,6 +22,12 @@ pub(crate) fn focus_ring(color: Hsla) -> BoxShadow {
   }
 }
 
+/// The panels open now, oldest first, so one that closes can leave focus in the one under it.
+#[derive(Default)]
+struct OpenPanels(Vec<FocusHandle>);
+
+impl gpui::Global for OpenPanels {}
+
 struct HeldFocus {
   focus: FocusHandle,
   was_open: bool,
@@ -30,7 +36,8 @@ struct HeldFocus {
 
 /// The focus handle of a panel over the window, such as a modal, kept under `key`. When `open`
 /// turns true it takes focus, remembering what had it; when it turns false it gives focus back,
-/// if the panel still has it and what had it is still on screen.
+/// if the panel still has it, to what had it, or to the panel still open under it when what had
+/// it is behind that panel.
 pub(crate) fn hold_focus(
   key: ElementId,
   open: bool,
@@ -59,15 +66,33 @@ pub(crate) fn hold_focus(
         state.before.take()
       }
     });
+    let panels = &mut cx.default_global::<OpenPanels>().0;
+    panels.retain(|panel| *panel != focus);
+    if open {
+      panels.push(focus.clone());
+    }
     let focus = focus.clone();
     window.defer(cx, move |window, cx| {
       if open {
         focus.focus(window, cx);
-      } else if owns_focus
-        && let Some(before) = restore
-        && before.is_rendered(window)
-      {
-        before.focus(window, cx);
+        return;
+      }
+      if !owns_focus {
+        return;
+      }
+      let under = cx
+        .default_global::<OpenPanels>()
+        .0
+        .iter()
+        .rev()
+        .find(|panel| panel.is_rendered(window))
+        .cloned();
+      let before = restore.filter(|before| before.is_rendered(window));
+      match (before, under) {
+        (Some(before), Some(under)) if !under.contains(&before, window) => under.focus(window, cx),
+        (Some(before), _) => before.focus(window, cx),
+        (None, Some(under)) => under.focus(window, cx),
+        (None, None) => {}
       }
     });
   }
@@ -80,12 +105,16 @@ pub(crate) fn hold_focus(
 pub(crate) struct TriggerArea(Rc<Cell<Bounds<Pixels>>>);
 
 impl TriggerArea {
-  /// An empty child, laid over the trigger, that records where the trigger is.
-  pub(crate) fn marker(&self) -> impl IntoElement {
+  /// The trigger in a frame of its own size, which records where it is: its border included.
+  pub(crate) fn around(&self, trigger: impl IntoElement) -> gpui::Div {
     let area = self.0.clone();
-    canvas(move |bounds, _, _| area.set(bounds), |_, _, _, _| {})
-      .absolute()
-      .size_full()
+    div().relative().flex().flex_col().child(trigger).child(
+      canvas(move |bounds, _, _| area.set(bounds), |_, _, _, _| {})
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full(),
+    )
   }
 
   pub(crate) fn contains(&self, position: Point<Pixels>) -> bool {

@@ -2065,6 +2065,14 @@ fn a_toast_dismissed_by_pointer_leaves_focus_in_the_modal(cx: &mut TestAppContex
   click(cx, "notify");
   let dismiss = by_role(cx, Role::Button, "Dismiss").expect("the toast's dismiss button");
   click_at(cx, &dismiss);
+  assert!(
+    by_role(cx, Role::Status, "Sent").is_none(),
+    "the toast closed"
+  );
+  assert!(
+    by_role(cx, Role::Dialog, "Edit").is_some(),
+    "the modal stays open"
+  );
   keys(cx, "tab");
   let inside = ["close", "notify", "done"]
     .iter()
@@ -2122,6 +2130,26 @@ fn closing_a_panel_leaves_focus_in_the_panel_that_took_it(cx: &mut TestAppContex
     Some(true),
     "the closed modal does not take focus back out of the sheet"
   );
+  assert!(
+    cx.update(|window, cx| window.focused(cx).is_some()),
+    "something still has focus"
+  );
+  keys(cx, "tab");
+  assert!(
+    focus_within(cx, "brii::components::sheet::Sheet"),
+    "and it is the sheet: Tab stays inside it"
+  );
+}
+
+/// Whether the focused control is inside an element whose path holds `name`.
+fn focus_within(cx: &mut VisualTestContext, name: &'static str) -> bool {
+  draw(cx);
+  cx.update(|window, _| {
+    snapshots(window).into_iter().any(|element| {
+      element.try_focused().ok().flatten() == Some(true)
+        && element.path().contains(&ElementId::Name(name.into()))
+    })
+  })
 }
 
 #[gpui::test]
@@ -2402,7 +2430,9 @@ fn a_picker_trigger_closes_its_open_panel(cx: &mut TestAppContext) {
   click(cx, "trigger");
   assert!(shown(cx, "calendar-panel"));
   // A frame between the press and the release, as on a real screen.
-  let at = element(cx, "trigger").bounds().center();
+  // Its left edge, on the border and the padding.
+  let bounds = element(cx, "trigger").bounds();
+  let at = point(bounds.left() + px(1.0), bounds.center().y);
   cx.simulate_event(gpui::MouseDownEvent {
     button: gpui::MouseButton::Left,
     position: at,
@@ -2459,4 +2489,300 @@ fn a_color_picker_drops_an_unapplied_preview_and_hands_focus_back(cx: &mut TestA
     shown(cx, "color-panel"),
     "focus went back to the picker, so Enter opens it"
   );
+}
+
+#[gpui::test]
+fn closing_a_sheet_opened_with_a_modal_leaves_focus_in_the_modal(cx: &mut TestAppContext) {
+  // (modal open, sheet open)
+  let state = Rc::new(Cell::new((false, false)));
+  let (cx, _, _) = open(cx, {
+    let state = state.clone();
+    move |_, _, cx| {
+      let view = cx.entity();
+      let (modal_open, sheet_open) = state.get();
+      let set = |next: (bool, bool)| {
+        let (state, view) = (state.clone(), view.clone());
+        move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+          state.set(next);
+          view.update(cx, |_, cx| cx.notify());
+        }
+      };
+      div()
+        .size_full()
+        .child(Button::new("start", "Start").on_click(set((true, true))))
+        .child(
+          brii::Modal::new("first")
+            .open(modal_open)
+            .title("First")
+            .child(Button::new("stay", "Stay"))
+            .on_close(|_, _| {}),
+        )
+        .child(
+          brii::Sheet::new("second")
+            .open(sheet_open)
+            .title("Second")
+            .child(Button::new("finish", "Finish"))
+            .on_close({
+              let (state, view) = (state.clone(), view.clone());
+              move |_, cx| {
+                state.set((true, false));
+                view.update(cx, |_, cx| cx.notify());
+              }
+            }),
+        )
+        .into_any_element()
+    }
+  });
+
+  keys(cx, "tab");
+  press(cx, "enter");
+  draw(cx);
+  draw(cx);
+  keys(cx, "escape");
+  draw(cx);
+  draw(cx);
+  assert_ne!(
+    element(cx, "start").focused(),
+    Some(true),
+    "focus is not behind the modal"
+  );
+  keys(cx, "tab");
+  let inside = focus_within(cx, "brii::components::modal::Modal");
+  assert!(inside, "Tab moves within the modal");
+}
+
+#[gpui::test]
+fn closing_a_sheet_opened_with_another_leaves_focus_in_the_other(cx: &mut TestAppContext) {
+  // (modal open, sheet open)
+  let state = Rc::new(Cell::new((false, false)));
+  let (cx, _, _) = open(cx, {
+    let state = state.clone();
+    move |_, _, cx| {
+      let view = cx.entity();
+      let (modal_open, sheet_open) = state.get();
+      let set = |next: (bool, bool)| {
+        let (state, view) = (state.clone(), view.clone());
+        move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+          state.set(next);
+          view.update(cx, |_, cx| cx.notify());
+        }
+      };
+      div()
+        .size_full()
+        .child(Button::new("start", "Start").on_click(set((true, true))))
+        .child(
+          brii::Sheet::new("first")
+            .open(modal_open)
+            .title("First")
+            .child(Button::new("stay", "Stay"))
+            .on_close(|_, _| {}),
+        )
+        .child(
+          brii::Sheet::new("second")
+            .open(sheet_open)
+            .title("Second")
+            .child(Button::new("finish", "Finish"))
+            .on_close({
+              let (state, view) = (state.clone(), view.clone());
+              move |_, cx| {
+                state.set((true, false));
+                view.update(cx, |_, cx| cx.notify());
+              }
+            }),
+        )
+        .into_any_element()
+    }
+  });
+
+  keys(cx, "tab");
+  press(cx, "enter");
+  draw(cx);
+  draw(cx);
+  keys(cx, "escape");
+  draw(cx);
+  draw(cx);
+  assert_ne!(
+    element(cx, "start").focused(),
+    Some(true),
+    "focus is not behind the first sheet"
+  );
+  keys(cx, "tab");
+  let inside = cx.update(|window, _| {
+    snapshots(window).into_iter().any(|element| {
+      element.try_focused().ok().flatten() == Some(true)
+        && element.path().contains(&ElementId::Name("first".into()))
+    })
+  });
+  assert!(inside, "Tab moves within the first sheet");
+}
+
+#[gpui::test]
+fn a_date_picker_lets_an_outside_press_keep_its_focus(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::CalendarState>>));
+  let input = Rc::new(RefCell::new(None::<Entity<InputState>>));
+  let (cx, _, _) = open(cx, {
+    let (slot, input) = (slot.clone(), input.clone());
+    move |_, window, cx| {
+      let state = kept(&slot, window, cx, brii::CalendarState::new);
+      let note = kept(&input, window, cx, InputState::new);
+      div()
+        .flex()
+        .flex_col()
+        .gap(px(400.0))
+        .child(brii::DatePicker::new("ship-on", &state))
+        .child(brii::TextField::new(&note).label("Note"))
+        .into_any_element()
+    }
+  });
+
+  click(cx, "trigger");
+  let note = by_role(cx, Role::TextInput, "Note").expect("the note field");
+  click_at(cx, &note);
+  draw(cx);
+  assert!(!shown(cx, "calendar-panel"));
+  let note = by_role(cx, Role::TextInput, "Note").unwrap();
+  assert_eq!(
+    note.focused(),
+    Some(true),
+    "focus stays where the press put it"
+  );
+}
+
+#[gpui::test]
+fn a_date_picker_follows_a_new_calendar(cx: &mut TestAppContext) {
+  let first = Rc::new(RefCell::new(None::<Entity<brii::CalendarState>>));
+  let second = Rc::new(RefCell::new(None::<Entity<brii::CalendarState>>));
+  let use_second = Rc::new(Cell::new(false));
+  let (cx, _, harness) = open(cx, {
+    let (first, second, use_second) = (first.clone(), second.clone(), use_second.clone());
+    move |_, window, cx| {
+      let slot = if use_second.get() { &second } else { &first };
+      let state = kept(slot, window, cx, brii::CalendarState::new);
+      brii::DatePicker::new("ship-on", &state).into_any_element()
+    }
+  });
+
+  use_second.set(true);
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  draw(cx);
+  click(cx, "trigger");
+  let day = cx.update(|window, _| {
+    snapshots(window)
+      .into_iter()
+      .find(|element| element.label().is_some_and(|label| label.ends_with("-15")))
+      .expect("the 15th")
+  });
+  click_at(cx, &day);
+  draw(cx);
+  assert!(
+    !shown(cx, "calendar-panel"),
+    "a pick on the new calendar closes it"
+  );
+}
+
+#[gpui::test]
+fn escape_in_a_combobox_closes_only_its_list(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<InputState>>));
+  let (cx, log, _) = open(cx, {
+    let slot = slot.clone();
+    move |log, window, cx| {
+      let state = kept(&slot, window, cx, InputState::new);
+      let log = log.clone();
+      brii::Modal::new("m")
+        .open(true)
+        .title("Ship")
+        .child(
+          brii::Combobox::new(&state)
+            .label("Country")
+            .options([brii::SelectOption::new("mx", "Mexico")]),
+        )
+        .on_close(move |_, _| note(&log, "close"))
+        .into_any_element()
+    }
+  });
+  draw(cx);
+
+  let field = by_role(cx, Role::ComboBox, "Country").unwrap();
+  click_at(cx, &field);
+  cx.simulate_input("m");
+  draw(cx);
+  assert!(shown(cx, "options"));
+  keys(cx, "escape");
+  assert!(!shown(cx, "options"));
+  assert!(logged(&log).is_empty(), "the modal stays open");
+}
+
+#[gpui::test]
+fn a_reopened_combobox_starts_at_the_top(cx: &mut TestAppContext) {
+  let options = (0..30)
+    .map(|ix| brii::SelectOption::new(format!("c{ix}"), format!("Country {ix}")))
+    .collect();
+  let (cx, state) = open_combobox(cx, options);
+
+  cx.simulate_input("country");
+  draw(cx);
+  for _ in 0..20 {
+    keys(cx, "down");
+  }
+  keys(cx, "enter");
+  cx.update(|window, cx| state.update(cx, |state, cx| state.set_value("country", window, cx)));
+  draw(cx);
+  draw(cx);
+  let first = by_role(cx, Role::ListBoxOption, "Country 0").expect("the list again");
+  assert!(first.visible(), "the first option is in view");
+}
+
+#[gpui::test]
+fn pagination_arrows_follow_a_right_to_left_layout(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    brii::Pagination::new("pages")
+      .page(2)
+      .pages(3)
+      .on_change(|_, _, _| {})
+      .into_any_element()
+  });
+  cx.update(|_, cx| gpui_base::LayoutDirection::Rtl.set_global(cx));
+  draw(cx);
+
+  let previous = element(cx, "previous").bounds();
+  let next = element(cx, "next").bounds();
+  assert!(previous.left() > next.left(), "previous is on the right");
+  keys(cx, "tab");
+  assert_eq!(element(cx, "previous").focused(), Some(true));
+  keys(cx, "left");
+  assert_eq!(
+    element(cx, "next").focused(),
+    Some(true),
+    "Left goes on to next"
+  );
+}
+
+#[gpui::test]
+fn scrolling_reaches_what_a_toast_covers(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .id("page")
+      .size_full()
+      .overflow_y_scroll()
+      .child(
+        Button::new("save", "Save")
+          .on_click(|_, window, cx| brii::toast(brii::Toast::new("Saved"), window, cx)),
+      )
+      .child(div().debug_selector(|| "tall".into()).h(px(5000.0)))
+      .into_any_element()
+  });
+
+  click(cx, "save");
+  let toast = by_role(cx, Role::Status, "Saved").expect("the toast");
+  let before = cx.debug_bounds("tall").unwrap().top();
+  cx.simulate_event(gpui::ScrollEvent {
+    position: toast.bounds().center(),
+    delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(-200.0))),
+    modifiers: Modifiers::default(),
+    touch_phase: gpui::TouchPhase::Moved,
+    source: gpui::ScrollSource::Pointer,
+  });
+  draw(cx);
+  let after = cx.debug_bounds("tall").unwrap().top();
+  assert!(after < before, "the page scrolled: {before:?} to {after:?}");
 }

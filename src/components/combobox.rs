@@ -136,6 +136,7 @@ impl RenderOnce for Combobox {
         list.update(cx, |list, _| {
           list.closed_on = Some(label.clone());
           list.active = 0;
+          list.scroll.scroll_to_item(0);
         });
         state.update(cx, |state, cx| state.set_value(label, window, cx));
         if let Some(on_select) = &on_select {
@@ -267,6 +268,17 @@ impl RenderOnce for Combobox {
       .flex_col()
       .gap(Space::Small400.px())
       .capture_key_down(keys)
+      // Escape in a modal or a sheet arrives as their Cancel: with the list open, it closes only
+      // the list.
+      .when(open, |this| {
+        let (list, query) = (list.clone(), query.clone());
+        this.on_action(move |_: &gpui_base::actions::Cancel, _, cx| {
+          list.update(cx, |list, cx| {
+            list.closed_on = Some(query.clone());
+            cx.notify();
+          });
+        })
+      })
       .when_some(self.label, |this, label| {
         this.child(
           div()

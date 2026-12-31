@@ -5,7 +5,7 @@ use std::rc::Rc;
 use gpui::{
   App, ElementId, IntoElement, RenderOnce, Role, SharedString, Window, div, prelude::*, px,
 };
-use gpui_base::TestSupportExt as _;
+use gpui_base::{LogicalStyledExt as _, TestSupportExt as _};
 
 use crate::components::focus::{DISABLED_OPACITY, focus_ring};
 use crate::components::text::readable_once;
@@ -91,24 +91,30 @@ impl RenderOnce for Pagination {
         .styles(|styles| styles.disabled(|style| style.opacity(DISABLED_OPACITY)))
         .child(icon(mark).size(IconSize::Base).color(palette.text))
     };
+    // In a right-to-left layout the row runs the other way, and so do the chevrons.
+    let rtl = gpui_base::LayoutDirection::global(cx).is_rtl();
+    let (back, on) = if rtl {
+      (IconName::ChevronRight, IconName::ChevronLeft)
+    } else {
+      (IconName::ChevronLeft, IconName::ChevronRight)
+    };
     let previous = step(
       "previous",
       "Previous page",
-      IconName::ChevronLeft,
+      back,
       (page > 1).then(|| page - 1),
       &handles[0],
     );
     let next = step(
       "next",
       "Next page",
-      IconName::ChevronRight,
+      on,
       (page < pages).then(|| page + 1),
       &handles[1],
     );
     // Left and Right move between the two buttons, past a disabled one, the other way round in
     // a right-to-left layout.
     let enabled = [page > 1, page < pages];
-    let rtl = gpui_base::LayoutDirection::global(cx).is_rtl();
     let arrows = move |event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut App| {
       let forward = match event.keystroke.key.as_str() {
         "right" => !rtl,
@@ -127,7 +133,7 @@ impl RenderOnce for Pagination {
       .role(Role::Navigation)
       .aria_label("Pagination")
       .on_key_down(arrows)
-      .flex()
+      .flex_row_dir(cx)
       .items_center()
       .gap(Space::Small200.px())
       .child(previous)

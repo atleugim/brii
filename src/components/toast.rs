@@ -118,8 +118,8 @@ impl Render for Toasts {
         .id(("brii-toast", id))
         .test_support()
         .role(if critical { Role::Alert } else { Role::Status })
-        // A press on the toast stays on it, not on what it covers.
-        .occlude()
+        // A press on the toast stays on it, not on what it covers; scrolling still reaches that.
+        .block_mouse_except_scroll()
         .aria_label(toast.message.clone())
         .flex()
         .items_center()

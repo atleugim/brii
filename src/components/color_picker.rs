@@ -229,36 +229,36 @@ impl RenderOnce for ColorPicker {
       .flex_col()
       .when(self.disabled, |this| this.opacity(DISABLED_OPACITY))
       .child(
-        div()
-          .id("trigger")
-          .test_support()
-          .relative()
-          .flex()
-          .items_center()
-          .gap(Space::Small200.px())
-          .h(size.height())
-          .px(Space::Small200.px())
-          .rounded(size.radius().px())
-          .border_1()
-          .border_color(palette.border_strong)
-          .bg(palette.surface)
-          .text_size(size.text().px())
-          .text_color(palette.text)
-          .when(focused, |this| this.shadow(vec![focus_ring(ring)]))
-          .when(!self.disabled, |this| {
-            let set_open = set_open.clone();
-            this
-              .cursor_pointer()
-              .hover(move |style| style.bg(hover))
-              .on_click(move |_, window, cx| set_open(!open, window, cx))
-          })
-          .child(sample(value, 20.0))
-          .child(
-            div()
-              .font_family("Menlo")
-              .child(readable_once("value", shown)),
-          )
-          .child(panel.read(cx).trigger.marker()),
+        panel.read(cx).trigger.around(
+          div()
+            .id("trigger")
+            .test_support()
+            .flex()
+            .items_center()
+            .gap(Space::Small200.px())
+            .h(size.height())
+            .px(Space::Small200.px())
+            .rounded(size.radius().px())
+            .border_1()
+            .border_color(palette.border_strong)
+            .bg(palette.surface)
+            .text_size(size.text().px())
+            .text_color(palette.text)
+            .when(focused, |this| this.shadow(vec![focus_ring(ring)]))
+            .when(!self.disabled, |this| {
+              let set_open = set_open.clone();
+              this
+                .cursor_pointer()
+                .hover(move |style| style.bg(hover))
+                .on_click(move |_, window, cx| set_open(!open, window, cx))
+            })
+            .child(sample(value, 20.0))
+            .child(
+              div()
+                .font_family("Menlo")
+                .child(readable_once("value", shown)),
+            ),
+        ),
       )
       // At the bottom edge of the field, so the anchored panel opens under it.
       .child(div().relative().h_0().children(popup));
