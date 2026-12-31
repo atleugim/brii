@@ -155,6 +155,20 @@ pub(crate) fn set_thumb(
   cx.emit(SliderEvent::Release(range));
 }
 
+/// Moves one thumb by `delta` from where it is now, as a key or assistive technology asks, under
+/// the same rules as a value set directly.
+fn step_by(
+  state: &mut SliderState,
+  start: bool,
+  delta: f32,
+  window: &mut Window,
+  cx: &mut gpui::Context<SliderState>,
+) {
+  let value = state.value();
+  let now = if start { value.start() } else { value.end() };
+  set_thumb(state, start, now + delta, window, cx);
+}
+
 impl RenderOnce for RangeSlider {
   fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let palette = *Theme::palette(cx);
@@ -213,7 +227,7 @@ impl RenderOnce for RangeSlider {
       let nudge = |delta: f32| {
         let state = self.state.clone();
         move |_: Option<&gpui::accesskit::ActionData>, window: &mut Window, cx: &mut App| {
-          state.update(cx, |state, cx| state.step_thumb(start, delta, window, cx));
+          state.update(cx, |state, cx| step_by(state, start, delta, window, cx));
         }
       };
       SliderThumb::new(&self.state)
@@ -250,7 +264,7 @@ impl RenderOnce for RangeSlider {
                 return;
               };
               cx.stop_propagation();
-              state.update(cx, |state, cx| state.step_thumb(start, delta, window, cx));
+              state.update(cx, |state, cx| step_by(state, start, delta, window, cx));
             })
         })
         .absolute()

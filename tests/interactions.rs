@@ -3295,6 +3295,35 @@ fn range_thumbs_keep_their_place_in_the_tab_order(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn range_thumb_keys_keep_to_a_new_maximum(cx: &mut TestAppContext) {
+  let (cx, state) = open_range(cx, false);
+  cx.update(|window, cx| {
+    state.update(cx, |state, cx| {
+      state.set_value(50.0..80.0, window, cx);
+      state.set_max(40.0, window, cx);
+    })
+  });
+  draw(cx);
+
+  // Both thumbs sit above the new maximum.
+  keys(cx, "tab");
+  keys(cx, "tab");
+  keys(cx, "left");
+  assert_eq!(
+    range(cx, &state),
+    (50.0, 80.0),
+    "the high thumb has nowhere to go: it would land under the low one or over the maximum"
+  );
+  keys(cx, "shift-tab");
+  keys(cx, "end");
+  assert_eq!(
+    range(cx, &state),
+    (40.0, 80.0),
+    "End takes the low thumb to the maximum"
+  );
+}
+
+#[gpui::test]
 fn a_disabled_range_slider_takes_no_focus(cx: &mut TestAppContext) {
   let (cx, state) = open_range(cx, true);
 
