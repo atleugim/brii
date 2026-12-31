@@ -52,7 +52,7 @@ Switch themes at any time with `brii::set_theme`.
 | Layout | `Page`, `Layout`, `Frame`, `Stack`, `Divider`, `Card`, `Collapsible` |
 | Typography | `Text`, `Paragraph`, `Heading`, `List`, `DescriptionList` |
 | Actions | `Button`, `ButtonGroup`, `Link`, `Menu` |
-| Forms | `TextField`, `NumberField`, `Combobox`, `DatePicker`, `ColorPicker`, `Checkbox`, `RadioGroup`, `Switch`, `Select`, `Slider` |
+| Forms | `TextField`, `NumberField`, `Combobox`, `DatePicker`, `ColorPicker`, `Checkbox`, `RadioGroup`, `Switch`, `Select`, `Slider`, `RangeSlider`, `DropZone` |
 | Data | `DataTable` |
 | Navigation | `Tabs`, `Pagination` |
 | Overlays | `Modal`, `Sheet`, `Popover`, `Menu`, `Tooltip` |
@@ -73,7 +73,7 @@ Some Polaris components are here under another name or are covered by one that i
 | `SkeletonBodyText`, `SkeletonDisplayText`, `SkeletonThumbnail` | `Skeleton` |
 | `Scrollable` | GPUI's own `overflow_y_scroll` |
 
-Not ported yet, and open to adding: `DropZone`, `RangeSlider`, `IndexTable` and `ResourceList`
+Not ported yet, and open to adding: `IndexTable` and `ResourceList`
 (tables and lists with selectable rows), `Filters`, `MediaCard`, `VideoThumbnail`.
 
 Left out on purpose, because they are the frame of the Shopify admin rather than parts of a
