@@ -1499,3 +1499,62 @@ fn pagination_steps_between_pages_and_stops_at_the_ends(cx: &mut TestAppContext)
   assert_eq!(logged(&log), ["2", "2"], "neither end goes past itself");
   assert_eq!(element(cx, "next").disabled(), Some(true));
 }
+
+fn toaster(cx: &mut TestAppContext) -> &mut VisualTestContext {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .child(
+        Button::new("save", "Save")
+          .on_click(|_, window, cx| brii::toast(brii::Toast::new("Saved"), window, cx)),
+      )
+      .child(Button::new("pay", "Pay").on_click(|_, window, cx| {
+        brii::toast(
+          brii::Toast::new("Payment failed").tone(brii::Tone::Critical),
+          window,
+          cx,
+        )
+      }))
+      .into_any_element()
+  });
+  cx
+}
+
+#[gpui::test]
+fn a_toast_shows_and_goes_away_on_its_own(cx: &mut TestAppContext) {
+  let cx = toaster(cx);
+
+  click(cx, "save");
+  let saved = by_role(cx, Role::Status, "Saved").expect("the toast shows");
+  assert!(saved.visible());
+  click(cx, "pay");
+  assert!(
+    by_role(cx, Role::Alert, "Payment failed").is_some(),
+    "a critical toast is announced at once"
+  );
+  cx.executor().advance_clock(Duration::from_secs(6));
+  draw(cx);
+  assert!(
+    by_role(cx, Role::Status, "Saved").is_none(),
+    "its time is up"
+  );
+  assert!(by_role(cx, Role::Alert, "Payment failed").is_none());
+}
+
+#[gpui::test]
+fn a_toast_closes_from_its_button(cx: &mut TestAppContext) {
+  let cx = toaster(cx);
+
+  click(cx, "save");
+  let dismiss = by_role(cx, Role::Button, "Dismiss").expect("the dismiss button");
+  click_at(cx, &dismiss);
+  assert!(by_role(cx, Role::Status, "Saved").is_none());
+  click(cx, "save");
+  click(cx, "save");
+  let shown = cx.update(|window, _| {
+    snapshots(window)
+      .iter()
+      .filter(|element| element.role() == Some(Role::Status) && element.label() == Some("Saved"))
+      .count()
+  });
+  assert_eq!(shown, 2, "the app still takes clicks while a toast shows");
+}

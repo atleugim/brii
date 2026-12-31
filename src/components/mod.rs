@@ -26,6 +26,7 @@ mod tabs;
 mod tag;
 mod text;
 mod text_field;
+pub(crate) mod toast;
 pub(crate) mod tooltip;
 
 pub use avatar::{Avatar, AvatarSize};
@@ -54,4 +55,5 @@ pub use text::{
   Heading, HeadingLevel, Paragraph, Text, TextColor, TextWeight, heading, paragraph, text,
 };
 pub use text_field::TextField;
+pub use toast::{Toast, toast};
 pub use tooltip::{Tooltip, tooltip};

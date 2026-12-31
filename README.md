@@ -55,7 +55,7 @@ Switch themes at any time with `brii::set_theme`.
 | Forms | `TextField`, `Checkbox`, `RadioGroup`, `Switch`, `Select`, `Slider` |
 | Navigation | `Tabs`, `Pagination` |
 | Overlays | `Modal`, `Menu`, `Tooltip` |
-| Feedback | `Badge`, `Tooltip`, `Banner`, `ProgressBar`, `Spinner` |
+| Feedback | `Badge`, `Banner`, `Toast`, `ProgressBar`, `Spinner` |
 | Media | `Icon`, `Kbd`, `Avatar`, `Tag` |
 
 ## Gallery

@@ -6,8 +6,8 @@ use brii::{
   Appearance, Avatar, AvatarSize, Background, Banner, Border, Button, ButtonVariant, Checkbox,
   ControlSize, HeadingLevel, IconName, InputState, Link, Menu, MenuItem, Modal, Pagination,
   ProgressBar, RadioGroup, RadioOption, Radius, Select, SelectOption, Slider, SliderState, Space,
-  Spinner, Switch, TabItem, Tabs, Tag, TextColor, TextField, Theme, Tone, Tooltip, badge, divider,
-  frame, heading, hstack, kbd, paragraph, stack, text,
+  Spinner, Switch, TabItem, Tabs, Tag, TextColor, TextField, Theme, Toast, Tone, Tooltip, badge,
+  divider, frame, heading, hstack, kbd, paragraph, stack, text,
 };
 use gpui::{
   App, Bounds, Context, Entity, IntoElement, Render, SharedString, Window, WindowBounds,
@@ -320,12 +320,26 @@ impl Render for Gallery {
               ),
           ))
           .child(section(
-            "Modal",
-            Button::new("delete-file", "Delete file…")
-              .tone(Tone::Critical)
-              .on_click(cx.listener(|this, _, _, cx| {
-                this.deleting = true;
-                cx.notify();
+            "Modal and toasts",
+            hstack()
+              .gap(Space::Small200)
+              .child(
+                Button::new("delete-file", "Delete file…")
+                  .tone(Tone::Critical)
+                  .on_click(cx.listener(|this, _, _, cx| {
+                    this.deleting = true;
+                    cx.notify();
+                  })),
+              )
+              .child(Button::new("show-toast", "Save").on_click(|_, window, cx| {
+                brii::toast(Toast::new("Your changes were saved"), window, cx)
+              }))
+              .child(Button::new("show-error", "Pay").on_click(|_, window, cx| {
+                brii::toast(
+                  Toast::new("The payment didn't go through").tone(Tone::Critical),
+                  window,
+                  cx,
+                )
               })),
           ))
           .child(section(
