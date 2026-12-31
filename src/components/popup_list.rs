@@ -66,8 +66,8 @@ struct RowState {
 /// One focus handle per row of the list `id`, kept across frames, so the arrow keys can move
 /// between rows and the list can open on the right one. `keys` names each row, and `enabled`
 /// says which can be picked. A row keeps its handle by its key when rows come and go; if the
-/// focused row goes, the last row left that can be picked takes focus, and `scroll` brings it into
-/// view; with none to pick, the list itself takes focus.
+/// focused row goes, the last row left that can be picked takes focus; with none to pick, the
+/// list itself does. `scroll` keeps the focused row in view as rows move.
 pub(crate) fn row_focus(
   id: &ElementId,
   keys: Vec<SharedString>,
@@ -104,6 +104,10 @@ pub(crate) fn row_focus(
       .iter()
       .zip(&kept)
       .any(|(handle, kept)| !kept && handle.is_focused(window));
+    // GPUI does not scroll to focus, so a kept row that moved is revealed at its new place.
+    if let Some(at) = handles.iter().position(|handle| handle.is_focused(window)) {
+      scroll.scroll_to_item(at);
+    }
     if lost_focus {
       match enabled.iter().rposition(|enabled| *enabled) {
         Some(last) => {

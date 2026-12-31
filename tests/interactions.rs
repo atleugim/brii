@@ -1070,3 +1070,51 @@ fn focus_moved_off_a_removed_row_is_scrolled_into_view(cx: &mut TestAppContext) 
   assert!(row_focused(cx, 28), "the last option takes focus");
   assert!(element(cx, 28usize).visible(), "and is in view");
 }
+
+#[gpui::test]
+fn a_selected_menu_button_is_not_reported_open(cx: &mut TestAppContext) {
+  use gpui_base::Selectable as _;
+  let (cx, _, _) = open(cx, |_, _, _| {
+    Menu::new("menu", Button::new("trigger", "File").selected(true))
+      .items([MenuItem::action("Rename", |_, _| {})])
+      .into_any_element()
+  });
+
+  assert_eq!(element(cx, "trigger").expanded(), Some(false));
+  click(cx, "trigger");
+  assert_eq!(element(cx, "trigger").expanded(), Some(true));
+  keys(cx, "escape");
+  assert_eq!(
+    element(cx, "trigger").expanded(),
+    Some(false),
+    "closed again"
+  );
+}
+
+#[gpui::test]
+fn a_focused_row_pushed_down_by_new_rows_stays_in_view(cx: &mut TestAppContext) {
+  let grown = Rc::new(Cell::new(false));
+  let (cx, _, harness) = open(cx, {
+    let grown = grown.clone();
+    move |_, _, _| {
+      let start = if grown.get() { 0 } else { 30 };
+      Select::new("select")
+        .options(
+          (start..31).map(|index| SelectOption::new(index.to_string(), format!("Option {index}"))),
+        )
+        .into_any_element()
+    }
+  });
+
+  keys(cx, "tab enter");
+  assert!(row_focused(cx, 0));
+  grown.set(true);
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  draw(cx);
+  draw(cx);
+  assert!(
+    row_focused(cx, 30),
+    "the focused option keeps focus at its new place"
+  );
+  assert!(element(cx, 30usize).visible(), "and is in view");
+}

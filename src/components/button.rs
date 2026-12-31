@@ -40,6 +40,7 @@ pub struct Button {
   tooltip: Option<Tooltip>,
   selected: bool,
   opens_popup: bool,
+  open: bool,
   on_click: Option<ClickHandler>,
 }
 
@@ -58,6 +59,7 @@ impl Button {
       tooltip: None,
       selected: false,
       opens_popup: false,
+      open: false,
       on_click: None,
     }
   }
@@ -197,6 +199,16 @@ impl gpui_base::Selectable for Button {
   fn is_selected(&self) -> bool {
     self.selected
   }
+
+  // Kept apart from `selected`, so a button that looks selected is not reported open.
+  fn open(mut self, open: bool) -> Self {
+    self.open = open;
+    self
+  }
+
+  fn is_open(&self) -> bool {
+    self.open
+  }
 }
 
 impl RenderOnce for Button {
@@ -211,7 +223,7 @@ impl RenderOnce for Button {
       .h(self.size.height())
       .px(self.size.padding_x())
       .rounded(radius)
-      .bg(if self.selected {
+      .bg(if self.selected || self.open {
         look.pressed
       } else {
         look.background
@@ -233,7 +245,7 @@ impl RenderOnce for Button {
           .accessibility_label
           .unwrap_or_else(|| self.label.clone()),
       )
-      .when(self.opens_popup, |this| this.aria_expanded(self.selected))
+      .when(self.opens_popup, |this| this.aria_expanded(self.open))
       .when_some(self.focus_handle, |this, handle| this.track_focus(&handle))
       .when_some(self.on_click, |this, on_click| this.on_click(on_click))
       .when_some(self.tooltip, |this, tooltip| this.tooltip(tooltip.build()))
