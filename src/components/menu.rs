@@ -5,7 +5,9 @@ use std::rc::Rc;
 use gpui::{App, ElementId, IntoElement, RenderOnce, Role, SharedString, Window, div, prelude::*};
 
 use crate::components::button::Button;
-use crate::components::popup_list::{Row, arrow_keys, row_focus, separator, surface};
+use crate::components::popup_list::{
+  Row, arrow_keys, guard, list_scroll, row_focus, separator, surface,
+};
 use crate::icons::IconName;
 use crate::theme::Theme;
 use crate::tokens::{TextSize, Tone};
@@ -128,9 +130,19 @@ impl RenderOnce for Menu {
       })
       .collect();
     let first = enabled.iter().position(|enabled| *enabled);
-    gpui_base::Popover::new(self.id)
+    let scroll = list_scroll(&id, window, cx);
+    let disabled = self.trigger.is_disabled();
+    let popover = gpui_base::Popover::new(self.id)
       .trigger(self.trigger.pressable())
       .when_some(first, |this, first| this.track_focus(&handles[first]))
+      .on_open_change({
+        let scroll = scroll.clone();
+        move |open, _, _| {
+          if *open {
+            scroll.scroll_to_item(first.unwrap_or(0));
+          }
+        }
+      })
       .content(move |_, _, cx| {
         let palette = *Theme::palette(cx);
         let popover = cx.entity();
@@ -174,10 +186,11 @@ impl RenderOnce for Menu {
               .render(&palette)
             }
           });
-        surface((id.clone(), "menu"), cx)
+        surface((id.clone(), "menu"), &scroll, cx)
           .role(Role::Menu)
-          .on_key_down(arrow_keys(handles.clone(), enabled.clone()))
+          .on_key_down(arrow_keys(handles.clone(), enabled.clone(), scroll.clone()))
           .children(rows)
-      })
+      });
+    guard(disabled, popover)
   }
 }

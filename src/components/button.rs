@@ -82,6 +82,10 @@ impl Button {
     self
   }
 
+  pub(crate) fn is_disabled(&self) -> bool {
+    self.disabled
+  }
+
   /// Makes it as wide as its container.
   pub fn full_width(mut self, full_width: bool) -> Self {
     self.full_width = full_width;

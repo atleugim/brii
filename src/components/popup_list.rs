@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui::{
   AnyElement, App, ClickEvent, ElementId, FocusHandle, Hsla, IntoElement, KeyDownEvent, Role,
-  SharedString, Window, div, prelude::*, px,
+  ScrollHandle, SharedString, Window, div, prelude::*, px,
 };
 
 use crate::components::focus::DISABLED_OPACITY;
@@ -18,10 +18,15 @@ const MIN_WIDTH: f32 = 180.0;
 const MAX_HEIGHT: f32 = 320.0;
 
 /// The panel the rows sit in, floating over the window.
-pub(crate) fn surface(id: impl Into<ElementId>, cx: &App) -> gpui::Stateful<gpui::Div> {
+pub(crate) fn surface(
+  id: impl Into<ElementId>,
+  scroll: &ScrollHandle,
+  cx: &App,
+) -> gpui::Stateful<gpui::Div> {
   let palette = Theme::palette(cx);
   div()
     .id(id)
+    .track_scroll(scroll)
     .flex()
     .flex_col()
     .min_w(px(MIN_WIDTH))
@@ -43,7 +48,8 @@ pub(crate) fn surface(id: impl Into<ElementId>, cx: &App) -> gpui::Stateful<gpui
 }
 
 /// One focus handle per row of the list `id`, kept across frames, so the arrow keys can move
-/// between rows and the list can open on the right one.
+/// between rows and the list can open on the right one. A row keeps its handle when rows are
+/// added or taken away; if the focused row goes, the last one left takes focus.
 pub(crate) fn row_focus(
   id: &ElementId,
   len: usize,
@@ -53,18 +59,36 @@ pub(crate) fn row_focus(
   let state = window.use_keyed_state((id.clone(), "rows"), cx, |_, _| {
     Rc::new(Vec::<FocusHandle>::new())
   });
-  if state.read(cx).len() != len {
-    let handles = Rc::new((0..len).map(|_| cx.focus_handle()).collect::<Vec<_>>());
-    state.update(cx, |state, _| *state = handles);
+  let old = state.read(cx).clone();
+  if old.len() != len {
+    let mut handles: Vec<_> = old.iter().take(len).cloned().collect();
+    handles.extend((old.len()..len).map(|_| cx.focus_handle()));
+    let lost_focus = old[handles.len().min(old.len())..]
+      .iter()
+      .any(|handle| handle.is_focused(window));
+    if lost_focus && let Some(last) = handles.last() {
+      last.focus(window, cx);
+    }
+    state.update(cx, |state, _| *state = Rc::new(handles));
   }
   state.read(cx).clone()
 }
 
+/// What scrolls the list `id`, kept across frames, so the row the keyboard reaches is in view.
+pub(crate) fn list_scroll(id: &ElementId, window: &mut Window, cx: &mut App) -> ScrollHandle {
+  window
+    .use_keyed_state((id.clone(), "scroll"), cx, |_, _| ScrollHandle::new())
+    .read(cx)
+    .clone()
+}
+
 /// Moves focus between the rows that `enabled` allows: Up and Down step, wrapping at the ends,
-/// and Home and End jump to the first and the last.
+/// and Home and End jump to the first and the last. `scroll` brings the row into view; the rows
+/// must be the list's children, in order.
 pub(crate) fn arrow_keys(
   handles: Rc<Vec<FocusHandle>>,
   enabled: Vec<bool>,
+  scroll: ScrollHandle,
 ) -> impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static {
   move |event, window, cx| {
     if event.keystroke.modifiers.modified() {
@@ -82,9 +106,20 @@ pub(crate) fn arrow_keys(
     };
     if let Some(target) = target {
       handles[target].focus(window, cx);
+      scroll.scroll_to_item(target);
     }
     cx.stop_propagation();
   }
+}
+
+/// Holds `popover` shut while `disabled`: a trigger that was focused when it was disabled keeps
+/// focus, and Enter or Space would open the list from it.
+pub(crate) fn guard(disabled: bool, popover: impl IntoElement) -> gpui::Div {
+  div()
+    .when(disabled, |this| {
+      this.capture_action(|_: &gpui_base::actions::Confirm, _, cx| cx.stop_propagation())
+    })
+    .child(popover)
 }
 
 pub(crate) fn separator(palette: &Palette) -> AnyElement {

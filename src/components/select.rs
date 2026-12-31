@@ -9,7 +9,7 @@ use gpui_base::Selectable;
 
 use crate::components::checkbox::focus_visible;
 use crate::components::focus::{DISABLED_OPACITY, focus_ring};
-use crate::components::popup_list::{Row, arrow_keys, row_focus, surface};
+use crate::components::popup_list::{Row, arrow_keys, guard, list_scroll, row_focus, surface};
 use crate::icons::{IconName, IconSize, icon};
 use crate::theme::Theme;
 use crate::tokens::{ControlSize, Space, TextSize};
@@ -115,6 +115,7 @@ impl Select {
 impl RenderOnce for Select {
   fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let palette = *Theme::palette(cx);
+    let id = self.id.clone();
     let handles = row_focus(&self.id, self.options.len(), window, cx);
     let enabled = vec![true; self.options.len()];
     let initial = self
@@ -141,13 +142,21 @@ impl RenderOnce for Select {
       open: false,
     };
 
-    let id = self.id.clone();
     let options = self.options;
     let value = self.value;
     let on_change = self.on_change;
+    let scroll = list_scroll(&id, window, cx);
     let popover = gpui_base::Popover::new(self.id)
       .trigger(trigger)
       .when_some(initial, |this, initial| this.track_focus(&handles[initial]))
+      .on_open_change({
+        let scroll = scroll.clone();
+        move |open, _, _| {
+          if *open {
+            scroll.scroll_to_item(initial.unwrap_or(0));
+          }
+        }
+      })
       .content(move |_, _, cx| {
         let palette = *Theme::palette(cx);
         let popover = cx.entity();
@@ -180,9 +189,9 @@ impl RenderOnce for Select {
           }
           .render(&palette)
         });
-        surface((id.clone(), "options"), cx)
+        surface((id.clone(), "options"), &scroll, cx)
           .role(Role::ListBox)
-          .on_key_down(arrow_keys(handles.clone(), enabled.clone()))
+          .on_key_down(arrow_keys(handles.clone(), enabled.clone(), scroll.clone()))
           .children(rows)
       });
 
@@ -200,7 +209,7 @@ impl RenderOnce for Select {
             .child(label),
         )
       })
-      .child(popover)
+      .child(guard(self.disabled, popover))
   }
 }
 
