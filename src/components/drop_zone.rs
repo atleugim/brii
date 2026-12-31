@@ -1,5 +1,6 @@
 //! DropZone: an area that takes files dropped on it, or picked from the system's file dialog.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -127,10 +128,14 @@ impl RenderOnce for DropZone {
   fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let palette = *Theme::palette(cx);
     let disabled = self.disabled;
-    let focus = window
-      .use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| cx.focus_handle())
+    let (focus, enabled) = window
+      .use_keyed_state((self.id.clone(), "zone"), cx, |_, cx| {
+        (cx.focus_handle(), Rc::new(Cell::new(true)))
+      })
       .read(cx)
       .clone();
+    // Whether the zone takes files now, for a dialog that was opened before it was disabled.
+    enabled.set(!disabled);
     let focused = focus_visible(&focus, window);
     let take = {
       let (accept, multiple, on_drop) = (self.accept.clone(), self.multiple, self.on_drop.clone());
@@ -141,7 +146,7 @@ impl RenderOnce for DropZone {
       }
     };
     let pick = {
-      let (take, multiple) = (take.clone(), self.multiple);
+      let (take, multiple, enabled) = (take.clone(), self.multiple, enabled.clone());
       move |window: &mut Window, cx: &mut App| {
         let picked = cx.prompt_for_paths(PathPromptOptions {
           files: true,
@@ -150,10 +155,12 @@ impl RenderOnce for DropZone {
           // GPUI puts this on the dialog's confirm button; the system's own word fits there.
           prompt: None,
         });
-        let take = take.clone();
+        let (take, enabled) = (take.clone(), enabled.clone());
         window
           .spawn(cx, async move |cx| {
-            if let Ok(Ok(Some(paths))) = picked.await {
+            if let Ok(Ok(Some(paths))) = picked.await
+              && enabled.get()
+            {
               cx.update(|window, cx| take(&paths, window, cx)).ok();
             }
           })

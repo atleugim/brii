@@ -3330,3 +3330,29 @@ fn a_range_slider_turns_a_single_value_into_a_range(cx: &mut TestAppContext) {
     "the low thumb moves on its own"
   );
 }
+
+#[gpui::test]
+fn a_drop_zone_disabled_while_its_dialog_is_open_takes_nothing(cx: &mut TestAppContext) {
+  let disabled = Rc::new(Cell::new(false));
+  let (cx, log, harness) = open(cx, {
+    let disabled = disabled.clone();
+    move |log, _, _| {
+      let log = log.clone();
+      brii::DropZone::new("images")
+        .label("Product images")
+        .disabled(disabled.get())
+        .on_drop(move |_, _, _| note(&log, "dropped"))
+        .into_any_element()
+    }
+  });
+
+  let zone = by_role(cx, Role::Button, "Product images").expect("the zone");
+  click_at(cx, &zone);
+  assert!(cx.did_prompt_for_paths());
+  disabled.set(true);
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  draw(cx);
+  cx.simulate_path_prompt_response(|_| Some(vec!["photo.jpg".into()]));
+  cx.run_until_parked();
+  assert!(logged(&log).is_empty(), "the picked file is not taken");
+}

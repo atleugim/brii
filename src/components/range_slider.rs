@@ -86,6 +86,16 @@ fn key_delta(event: &KeyDownEvent, rtl: bool, step: f32, range: f32) -> Option<f
   }
 }
 
+/// How far a thumb at `now` moves to reach `target`, kept between `lowest` and `highest`. Bounds
+/// the wrong way round, as after a new maximum below the range, or that are not numbers, take no
+/// move.
+fn move_to(target: f32, now: f32, lowest: f32, highest: f32) -> Option<f32> {
+  if !(lowest <= highest) || !target.is_finite() || !now.is_finite() {
+    return None;
+  }
+  Some(target.clamp(lowest, highest) - now)
+}
+
 impl RenderOnce for RangeSlider {
   fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let palette = *Theme::palette(cx);
@@ -159,10 +169,20 @@ impl RenderOnce for RangeSlider {
                 if !target.is_finite() {
                   return;
                 }
-                // The move from here to the value asked for, which gpui-base snaps to the step
-                // and stops at the other thumb.
-                let delta = (*target as f32).clamp(lowest, highest) - now;
-                state.update(cx, |state, cx| state.step_thumb(start, delta, window, cx));
+                let target = *target as f32;
+                state.update(cx, |state, cx| {
+                  // Read now, not at the last draw: an earlier request or a new minimum or
+                  // maximum may have moved things since.
+                  let value = state.value();
+                  let (now, lowest, highest) = if start {
+                    (value.start(), state.min_value(), value.end())
+                  } else {
+                    (value.end(), value.start(), state.max_value())
+                  };
+                  if let Some(delta) = move_to(target, now, lowest, highest) {
+                    state.step_thumb(start, delta, window, cx);
+                  }
+                });
               }
             })
             .on_key_down(move |event, window, cx| {
@@ -278,5 +298,36 @@ impl RenderOnce for RangeSlider {
       .gap(Space::Small400.px())
       .children(header)
       .child(slider)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::move_to;
+
+  #[test]
+  fn a_thumb_moves_to_a_value_within_its_bounds() {
+    assert_eq!(move_to(30.0, 20.0, 0.0, 80.0), Some(10.0));
+    assert_eq!(
+      move_to(95.0, 20.0, 0.0, 80.0),
+      Some(60.0),
+      "it stops at the other thumb"
+    );
+    assert_eq!(
+      move_to(-5.0, 20.0, 0.0, 80.0),
+      Some(-20.0),
+      "and at the minimum"
+    );
+  }
+
+  #[test]
+  fn bounds_the_wrong_way_round_or_not_numbers_take_no_move() {
+    assert_eq!(
+      move_to(45.0, 200.0, 50.0, 40.0),
+      None,
+      "a maximum set below the range"
+    );
+    assert_eq!(move_to(45.0, 20.0, f32::NAN, 80.0), None);
+    assert_eq!(move_to(f32::NAN, 20.0, 0.0, 80.0), None);
   }
 }
