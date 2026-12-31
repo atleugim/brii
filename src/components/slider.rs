@@ -69,6 +69,9 @@ impl RenderOnce for Slider {
     let state = self.state.read(cx);
     let fill = state.percentage().end;
     let value = state.value().end();
+    let precision = precision(state.step_value(), state.min_value());
+    // gpui-base maps the pointer and the arrow keys from the right in a right-to-left layout.
+    let rtl = gpui_base::LayoutDirection::global(cx).is_rtl();
     let disabled = self.disabled;
     let focus_handle = window
       .use_keyed_state(("brii-slider", self.state.entity_id()), cx, |_, cx| {
@@ -82,8 +85,13 @@ impl RenderOnce for Slider {
       .disabled(disabled)
       .absolute()
       .top(px((BAR_HEIGHT - THUMB) / 2.0))
-      .left(relative(fill))
-      .ml(px(-THUMB / 2.0))
+      .map(|this| {
+        if rtl {
+          this.right(relative(fill)).mr(px(-THUMB / 2.0))
+        } else {
+          this.left(relative(fill)).ml(px(-THUMB / 2.0))
+        }
+      })
       .size(px(THUMB))
       .rounded(Radius::Full.px())
       .bg(gpui::white())
@@ -123,7 +131,7 @@ impl RenderOnce for Slider {
                 div()
                   .absolute()
                   .top_0()
-                  .left_0()
+                  .map(|this| if rtl { this.right_0() } else { this.left_0() })
                   .h_full()
                   .w(relative(fill))
                   .rounded(Radius::Full.px())
@@ -150,7 +158,7 @@ impl RenderOnce for Slider {
           this.child(
             div()
               .text_color(palette.text_secondary)
-              .child(SharedString::from(format_value(value))),
+              .child(SharedString::from(format_value(value, precision))),
           )
         })
     });
@@ -164,27 +172,62 @@ impl RenderOnce for Slider {
   }
 }
 
-/// A value as the slider shows it: whole numbers without a point.
-fn format_value(value: f32) -> String {
-  if value.fract() == 0.0 {
-    format!("{value:.0}")
+/// How many decimals a value can need: as many as the step and the minimum have, as every value
+/// is the minimum plus whole steps, or two for a slider without steps.
+fn precision(step: f32, min: f32) -> usize {
+  let decimals = |number: f32| {
+    let number = number.abs().to_string();
+    number
+      .split_once('.')
+      .map_or(0, |(_, decimals)| decimals.len())
+  };
+  if step.is_finite() && step > 0.0 {
+    decimals(step).max(decimals(min)).min(6)
   } else {
-    format!("{value:.2}")
+    2
+  }
+}
+
+/// A value as the slider shows it, to `precision` decimals without trailing zeros.
+fn format_value(value: f32, precision: usize) -> String {
+  let value = format!("{value:.precision$}");
+  if value.contains('.') {
+    value
       .trim_end_matches('0')
       .trim_end_matches('.')
       .to_string()
+  } else {
+    value
   }
 }
 
 #[cfg(test)]
 mod tests {
-  use super::format_value;
+  use super::{format_value, precision};
+
+  fn shown(value: f32, step: f32, min: f32) -> String {
+    format_value(value, precision(step, min))
+  }
 
   #[test]
   fn whole_values_have_no_point_and_others_no_trailing_zeros() {
-    assert_eq!(format_value(40.0), "40");
-    assert_eq!(format_value(0.5), "0.5");
-    assert_eq!(format_value(0.25), "0.25");
-    assert_eq!(format_value(1.10), "1.1");
+    assert_eq!(shown(40.0, 1.0, 0.0), "40");
+    assert_eq!(shown(0.5, 0.1, 0.0), "0.5");
+    assert_eq!(shown(0.25, 0.01, 0.0), "0.25");
+    assert_eq!(shown(1.10, 0.01, 0.0), "1.1");
+  }
+
+  #[test]
+  fn values_keep_the_decimals_their_step_and_minimum_need() {
+    assert_eq!(shown(0.001, 0.001, 0.0), "0.001");
+    assert_eq!(shown(0.002, 0.001, 0.0), "0.002");
+    assert_eq!(shown(0.999, 0.001, 0.0), "0.999");
+    assert_eq!(shown(0.015, 0.01, 0.005), "0.015");
+    assert_eq!(shown(-2.5, 0.5, -10.0), "-2.5");
+  }
+
+  #[test]
+  fn a_slider_without_steps_shows_two_decimals() {
+    assert_eq!(shown(33.3333, 0.0, 0.0), "33.33");
   }
 }
