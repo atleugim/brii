@@ -309,8 +309,11 @@ impl RenderOnce for ContextMenu {
       move |at: Point<Pixels>, window: &mut Window, cx: &mut App| {
         let before = window.focused(cx);
         state.update(cx, |state, cx| {
+          // Opened again while open, it moves but still gives focus back to where it first was.
+          if state.at.is_none() {
+            state.before = before;
+          }
           state.at = Some(at);
-          state.before = before;
           cx.notify();
         });
         // The list keeps its scroll between openings, so it starts back at the first action.

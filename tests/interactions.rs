@@ -4638,3 +4638,32 @@ fn a_context_menu_in_a_modal_shows_over_it_and_escape_closes_only_the_menu(
     "the menu is over the modal, so the click reaches it"
   );
 }
+
+#[gpui::test]
+fn opening_an_open_context_menu_again_still_gives_focus_back_to_the_target(
+  cx: &mut TestAppContext,
+) {
+  let (cx, _) = open_context_menu(cx);
+
+  keys(cx, "tab");
+  keys(cx, "shift-f10");
+  keys(cx, "shift-f10");
+  assert!(context_menu_shown(cx));
+  keys(cx, "escape");
+  assert!(!context_menu_shown(cx));
+  assert_eq!(
+    element(cx, "file").focused(),
+    Some(true),
+    "focus goes back to the target"
+  );
+
+  let file = element(cx, "file");
+  right_click(cx, file.bounds().center());
+  right_click(cx, file.bounds().center());
+  keys(cx, "escape");
+  assert_eq!(
+    element(cx, "file").focused(),
+    Some(true),
+    "also after two right clicks"
+  );
+}
