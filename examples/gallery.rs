@@ -4,10 +4,10 @@
 
 use brii::{
   Appearance, Avatar, AvatarSize, Background, Banner, Border, Button, ButtonVariant, Checkbox,
-  ControlSize, HeadingLevel, IconName, InputState, Link, Menu, MenuItem, ProgressBar, RadioGroup,
-  RadioOption, Radius, Select, SelectOption, Slider, SliderState, Space, Spinner, Switch, TabItem,
-  Tabs, Tag, TextColor, TextField, Theme, Tone, Tooltip, badge, divider, frame, heading, hstack,
-  kbd, paragraph, stack, text,
+  ControlSize, HeadingLevel, IconName, InputState, Link, Menu, MenuItem, Modal, Pagination,
+  ProgressBar, RadioGroup, RadioOption, Radius, Select, SelectOption, Slider, SliderState, Space,
+  Spinner, Switch, TabItem, Tabs, Tag, TextColor, TextField, Theme, Tone, Tooltip, badge, divider,
+  frame, heading, hstack, kbd, paragraph, stack, text,
 };
 use gpui::{
   App, Bounds, Context, Entity, IntoElement, Render, SharedString, Window, WindowBounds,
@@ -29,6 +29,8 @@ struct Gallery {
   tags: Vec<SharedString>,
   shipping: SharedString,
   tab: SharedString,
+  page: usize,
+  deleting: bool,
 }
 
 impl Gallery {
@@ -56,6 +58,8 @@ impl Gallery {
         .to_vec(),
       shipping: "standard".into(),
       tab: "all".into(),
+      page: 1,
+      deleting: false,
     }
   }
 }
@@ -304,7 +308,25 @@ impl Render for Gallery {
                     cx.notify();
                   })),
               )
-              .child(text(format!("Showing {} orders", self.tab)).color(TextColor::Subdued)),
+              .child(text(format!("Showing {} orders", self.tab)).color(TextColor::Subdued))
+              .child(
+                Pagination::new("pages")
+                  .page(self.page)
+                  .pages(5)
+                  .on_change(cx.listener(|this, page: &usize, _, cx| {
+                    this.page = *page;
+                    cx.notify();
+                  })),
+              ),
+          ))
+          .child(section(
+            "Modal",
+            Button::new("delete-file", "Delete file…")
+              .tone(Tone::Critical)
+              .on_click(cx.listener(|this, _, _, cx| {
+                this.deleting = true;
+                cx.notify();
+              })),
           ))
           .child(section(
             "Feedback",
@@ -406,6 +428,30 @@ impl Render for Gallery {
               .child(text("Monospaced: ~/Developer/personal/brii").mono()),
           )),
       )
+      .child({
+        let gallery = cx.entity();
+        let close = move |cx: &mut App| {
+          gallery.update(cx, |gallery, cx| {
+            gallery.deleting = false;
+            cx.notify();
+          })
+        };
+        let (cancel, delete) = (close.clone(), close.clone());
+        Modal::new("delete-modal")
+          .open(self.deleting)
+          .title("Delete the file?")
+          .child(paragraph(
+            "You can't undo this. The file is removed for everyone it was shared with.",
+          ))
+          .actions([
+            Button::new("cancel-delete", "Cancel").on_click(move |_, _, cx| cancel(cx)),
+            Button::new("confirm-delete", "Delete")
+              .variant(ButtonVariant::Primary)
+              .tone(Tone::Critical)
+              .on_click(move |_, _, cx| delete(cx)),
+          ])
+          .on_close(move |_, cx| close(cx))
+      })
   }
 }
 

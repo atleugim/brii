@@ -1379,3 +1379,123 @@ fn tabs_select_by_pointer_and_keyboard(cx: &mut TestAppContext) {
     "a disabled tab can't be selected"
   );
 }
+
+/// A button that opens a modal with two actions; closing it, in any way, notes why.
+fn open_modal(cx: &mut TestAppContext) -> (&mut VisualTestContext, Log) {
+  let open_now = Rc::new(Cell::new(false));
+  let (cx, log, _) = open(cx, move |log, _, cx| {
+    let view = cx.entity();
+    let (opener, closer, cancel, delete) =
+      (open_now.clone(), open_now.clone(), log.clone(), log.clone());
+    let closed = log.clone();
+    div()
+      .child(Button::new("show", "Delete…").on_click(move |_, _, cx| {
+        opener.set(true);
+        view.update(cx, |_, cx| cx.notify());
+      }))
+      .child(
+        brii::Modal::new("confirm")
+          .open(open_now.get())
+          .title("Delete the file?")
+          .child(brii::paragraph("You can't undo this."))
+          .actions([
+            Button::new("cancel", "Cancel").on_click(move |_, _, _| note(&cancel, "cancel")),
+            Button::new("delete", "Delete").on_click(move |_, _, _| note(&delete, "delete")),
+          ])
+          .on_close({
+            let view = cx.entity();
+            move |_, cx| {
+              note(&closed, "close");
+              closer.set(false);
+              view.update(cx, |_, cx| cx.notify());
+            }
+          }),
+      )
+      .into_any_element()
+  });
+  (cx, log)
+}
+
+fn modal_shown(cx: &mut VisualTestContext) -> bool {
+  by_role(cx, Role::Dialog, "Delete the file?").is_some_and(|modal| modal.visible())
+}
+
+#[gpui::test]
+fn a_modal_opens_takes_focus_and_closes_with_escape(cx: &mut TestAppContext) {
+  let (cx, log) = open_modal(cx);
+
+  assert!(!modal_shown(cx));
+  keys(cx, "tab");
+  press(cx, "enter");
+  assert!(modal_shown(cx), "the modal opens");
+  keys(cx, "tab");
+  let focused_inside = ["close", "cancel", "delete"]
+    .iter()
+    .any(|id| element(cx, *id).focused() == Some(true));
+  assert!(focused_inside, "Tab moves inside the modal");
+  keys(cx, "escape");
+  draw(cx);
+  assert_eq!(logged(&log), ["close"]);
+  assert!(!modal_shown(cx), "the app closed it");
+  assert_eq!(
+    element(cx, "show").focused(),
+    Some(true),
+    "focus goes back to the button"
+  );
+}
+
+#[gpui::test]
+fn a_modal_closes_from_its_button_and_its_backdrop_and_leaves_actions_to_the_app(
+  cx: &mut TestAppContext,
+) {
+  let (cx, log) = open_modal(cx);
+
+  click(cx, "show");
+  assert!(modal_shown(cx));
+  click(cx, "close");
+  assert_eq!(logged(&log), ["close"]);
+
+  click(cx, "show");
+  cx.simulate_click(point(px(4.0), px(4.0)), Modifiers::default());
+  draw(cx);
+  assert_eq!(
+    logged(&log),
+    ["close", "close"],
+    "a press on the backdrop closes it"
+  );
+
+  click(cx, "show");
+  click(cx, "delete");
+  assert_eq!(
+    logged(&log),
+    ["close", "close", "delete"],
+    "an action runs and leaves it to the app"
+  );
+  assert!(modal_shown(cx));
+}
+
+#[gpui::test]
+fn pagination_steps_between_pages_and_stops_at_the_ends(cx: &mut TestAppContext) {
+  let page = Rc::new(Cell::new(1usize));
+  let (cx, log, harness) = open(cx, {
+    let page = page.clone();
+    move |log, _, _| {
+      let log = log.clone();
+      brii::Pagination::new("pages")
+        .page(page.get())
+        .pages(3)
+        .on_change(move |to, _, _| note(&log, to.to_string()))
+        .into_any_element()
+    }
+  });
+
+  assert_eq!(element(cx, "pages").role(), Some(Role::Navigation));
+  click(cx, "previous");
+  click(cx, "next");
+  page.set(3);
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  click(cx, "next");
+  click(cx, "previous");
+  assert_eq!(logged(&log), ["2", "2"], "neither end goes past itself");
+  assert_eq!(element(cx, "next").disabled(), Some(true));
+}

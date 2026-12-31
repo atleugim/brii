@@ -51,6 +51,7 @@ icons! {
   Minus => "minus",
   ChevronDown => "chevron-down",
   ChevronUp => "chevron-up",
+  ChevronLeft => "chevron-left",
   ChevronRight => "chevron-right",
   Close => "x",
   Search => "search",
