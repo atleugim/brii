@@ -4070,3 +4070,40 @@ fn a_masked_pin_input_takes_focus_from_tab_and_keeps_its_code_quiet(cx: &mut Tes
   let input = by_role(cx, Role::TextInput, "PIN").expect("a named input");
   assert_ne!(input.value(), Some("42"), "a masked code is not read out");
 }
+
+#[gpui::test]
+fn the_wheel_scrolls_past_a_media_card_dismiss_button(cx: &mut TestAppContext) {
+  let scroll = gpui::ScrollHandle::new();
+  let (cx, _, _) = open(cx, {
+    let scroll = scroll.clone();
+    move |_, _, _| {
+      div()
+        .id("page")
+        .w(px(320.0))
+        .h(px(200.0))
+        .overflow_y_scroll()
+        .track_scroll(&scroll)
+        .child(
+          brii::MediaCard::new("tour")
+            .title("Take the tour")
+            .media(brii::VideoThumbnail::new("video", "The tour").on_play(|_, _| {}))
+            .portrait(true)
+            .on_dismiss(|_, _| {}),
+        )
+        .child(div().h(px(800.0)))
+        .into_any_element()
+    }
+  });
+
+  let dismiss = by_role(cx, Role::Button, "Dismiss").expect("a close button");
+  cx.simulate_event(gpui::ScrollEvent {
+    position: dismiss.bounds().center(),
+    delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(-40.0))),
+    ..Default::default()
+  });
+  draw(cx);
+  assert!(
+    scroll.offset().y < px(0.0),
+    "the page scrolls under the pointer"
+  );
+}

@@ -207,8 +207,8 @@ impl RenderOnce for MediaCard {
       gpui_base::Button::new("dismiss")
         .accessibility_label("Dismiss")
         .on_click(move |_, window, cx| on_dismiss(window, cx))
-        // Over the media, so a click on it must not reach a video's play button too.
-        .occlude()
+        // Over the media: a click must not reach a video's play button, but the wheel still scrolls.
+        .block_mouse_except_scroll()
         .absolute()
         // Over the picture in a portrait card, inside its corner.
         .map(|this| {
