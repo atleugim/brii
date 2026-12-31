@@ -4366,3 +4366,24 @@ fn a_stepper_stays_inside_a_narrow_container(cx: &mut TestAppContext) {
     last.bounds().right()
   );
 }
+
+#[gpui::test]
+fn a_navigation_row_says_its_badge_and_any_value_is_a_safe_id(cx: &mut TestAppContext) {
+  use brii::{NavigationItem, NavigationList, NavigationSection};
+  let (cx, _, _) = open(cx, |_, _, _| {
+    NavigationList::new("main")
+      .section(NavigationSection::new().title("Settings").items([
+        NavigationItem::new("orders", "Orders").badge("12"),
+        NavigationItem::new("title", "Title"),
+      ]))
+      .into_any_element()
+  });
+
+  assert_eq!(
+    by_role(cx, Role::Button, "Orders").and_then(|orders| orders.description().map(str::to_owned)),
+    Some("12".to_owned()),
+    "assistive technology hears the badge"
+  );
+  assert!(by_role(cx, Role::Heading, "Settings").is_some());
+  assert!(by_role(cx, Role::Button, "Title").is_some());
+}

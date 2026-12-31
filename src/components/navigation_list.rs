@@ -184,8 +184,14 @@ impl Rows {
     let (ring, hover) = (palette.focus_ring, palette.surface_hover);
     let value = item.value.clone();
     let on_select = self.on_select.clone();
-    gpui_base::Button::new(ElementId::from(item.value.clone()))
+    // A pair id, so a place named like a fixed child, such as the section's "title", never
+    // shares its id.
+    gpui_base::Button::new(ElementId::from((item.value.clone(), 0usize)))
       .accessibility_label(item.label.clone())
+      // The label replaces what the row holds, so the badge is said as the description.
+      .when_some(item.badge.clone(), |this, badge| {
+        this.aria_description(badge)
+      })
       .aria_selected(selected)
       .disabled(item.disabled)
       .when_some(on_select, |this, on_select| {
