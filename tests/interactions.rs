@@ -3487,3 +3487,307 @@ fn a_drop_zone_disabled_while_its_dialog_is_open_takes_nothing(cx: &mut TestAppC
   cx.run_until_parked();
   assert!(logged(&log).is_empty(), "the picked file is not taken");
 }
+
+/// Whether a text reading `content` is drawn, as assistive technology hears it.
+fn text_shown(cx: &mut VisualTestContext, content: &str) -> bool {
+  cx.simulate_accessibility_activation();
+  draw(cx);
+  let tree = cx.update(|window, _| window.debug_a11y_tree_json().unwrap_or_default());
+  tree.contains(&format!("\"value\": {content:?}"))
+}
+
+/// An index table of orders whose picked rows live in `picked`.
+fn open_orders(
+  cx: &mut TestAppContext,
+  picked: Rc<RefCell<Vec<usize>>>,
+) -> (&mut VisualTestContext, Log) {
+  let (cx, log, _) = open(cx, move |log, _, _| {
+    let (picked, log) = (picked.clone(), log.clone());
+    let selected = picked.borrow().clone();
+    brii::IndexTable::new("orders")
+      .label("Orders")
+      .resource_name("order", "orders")
+      .columns([
+        brii::DataColumn::new("Order"),
+        brii::DataColumn::new("Total").numeric(),
+      ])
+      .rows([["#1001", "$42.00"], ["#1002", "$18.50"], ["#1003", "$7.25"]])
+      .selected(selected)
+      .on_select(move |next, _, _| {
+        note(&log, format!("{next:?}"));
+        *picked.borrow_mut() = next.clone();
+      })
+      .bulk_actions([Button::new("archive", "Archive").into_any_element()])
+      .into_any_element()
+  });
+  (cx, log)
+}
+
+#[gpui::test]
+fn an_index_table_picks_rows_one_at_a_time_or_all_together(cx: &mut TestAppContext) {
+  let picked = Rc::new(RefCell::new(Vec::new()));
+  let (cx, log) = open_orders(cx, picked.clone());
+
+  assert!(
+    by_role(cx, Role::Button, "Archive").is_none(),
+    "no bar while nothing is picked"
+  );
+  let row = by_role(cx, Role::CheckBox, "Select #1002").expect("a box per row, named for it");
+  click_at(cx, &row);
+  assert_eq!(logged(&log), ["[1]"]);
+
+  let all = by_role(cx, Role::CheckBox, "Select all orders").expect("the box for all rows");
+  assert_eq!(all.indeterminate(), Some(true), "some rows are picked");
+  assert!(text_shown(cx, "1 selected"));
+  assert!(
+    by_role(cx, Role::Button, "Archive").is_some(),
+    "the bulk actions show"
+  );
+
+  click_at(cx, &all);
+  let all = by_role(cx, Role::CheckBox, "Select all orders").expect("the box for all rows");
+  assert_eq!(all.checked(), Some(true));
+  assert!(text_shown(cx, "3 selected"));
+  click_at(cx, &all);
+  assert_eq!(logged(&log), ["[1]", "[0, 1, 2]", "[]"]);
+}
+
+#[gpui::test]
+fn an_index_table_without_a_listener_has_no_boxes(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    brii::IndexTable::new("orders")
+      .resource_name("order", "orders")
+      .columns([brii::DataColumn::new("Order")])
+      .rows([["#1001"]])
+      .into_any_element()
+  });
+
+  assert!(by_role(cx, Role::CheckBox, "Select all orders").is_none());
+  assert!(by_role(cx, Role::CheckBox, "Select #1001").is_none());
+  assert!(text_shown(cx, "#1001"));
+}
+
+/// A resource list of customers whose picked rows live in `picked`.
+fn open_customers<'a>(
+  cx: &'a mut TestAppContext,
+  picked: Rc<RefCell<Vec<usize>>>,
+  names: &'static [&'static str],
+) -> (&'a mut VisualTestContext, Log) {
+  let (cx, log, _) = open(cx, move |log, _, _| {
+    let (picked, select_log) = (picked.clone(), log.clone());
+    let selected = picked.borrow().clone();
+    let items = names.iter().map(|name| {
+      let log = log.clone();
+      brii::ResourceItem::new(*name)
+        .details("Decatur, USA")
+        .on_open(move |_, _| note(&log, format!("open {name}")))
+    });
+    brii::ResourceList::new("customers")
+      .resource_name("customer", "customers")
+      .items(items)
+      .selected(selected)
+      .on_select(move |next, _, _| {
+        note(&select_log, format!("{next:?}"));
+        *picked.borrow_mut() = next.clone();
+      })
+      .bulk_actions([Button::new("tag", "Add tag").into_any_element()])
+      .into_any_element()
+  });
+  (cx, log)
+}
+
+#[gpui::test]
+fn a_resource_list_counts_its_rows_and_opens_one_by_its_name(cx: &mut TestAppContext) {
+  let (cx, log) = open_customers(cx, Rc::default(), &["Mae Jemison", "Ellen Ochoa"]);
+
+  assert!(text_shown(cx, "Showing 2 customers"));
+  assert!(text_shown(cx, "Decatur, USA"));
+  let open = by_role(cx, Role::Button, "Ellen Ochoa").expect("the name opens the row");
+  click_at(cx, &open);
+  assert_eq!(logged(&log), ["open Ellen Ochoa"]);
+}
+
+#[gpui::test]
+fn a_resource_list_picks_rows_and_shows_its_bulk_actions(cx: &mut TestAppContext) {
+  let picked = Rc::new(RefCell::new(Vec::new()));
+  let (cx, log) = open_customers(cx, picked, &["Mae Jemison", "Ellen Ochoa"]);
+
+  let mae = by_role(cx, Role::CheckBox, "Select Mae Jemison").expect("a box per row");
+  click_at(cx, &mae);
+  assert!(text_shown(cx, "1 selected"));
+  assert!(
+    !text_shown(cx, "Showing 2 customers"),
+    "the count gives way to the picked"
+  );
+  assert!(by_role(cx, Role::Button, "Add tag").is_some());
+  let all = by_role(cx, Role::CheckBox, "Select all customers").expect("the box for all");
+  assert_eq!(all.indeterminate(), Some(true));
+  click_at(cx, &all);
+  assert_eq!(logged(&log), ["[0]", "[0, 1]"]);
+}
+
+#[gpui::test]
+fn an_empty_resource_list_says_so(cx: &mut TestAppContext) {
+  let (cx, _) = open_customers(cx, Rc::default(), &[]);
+
+  assert!(text_shown(cx, "No customers found"));
+  assert!(text_shown(cx, "Showing 0 customers"));
+  let all = by_role(cx, Role::CheckBox, "Select all customers").expect("the box for all");
+  assert_eq!(all.disabled(), Some(true), "there is nothing to pick");
+}
+
+#[gpui::test]
+fn filters_remove_one_tag_or_clear_them_all(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, window, cx| {
+    let query = window.use_keyed_state("query", cx, |window, cx| {
+      gpui_base::input::InputState::new(window, cx).placeholder("Search customers")
+    });
+    let (remove, clear) = (log.clone(), log.clone());
+    brii::Filters::new("filters", &query)
+      .child(Button::new("status", "Status"))
+      .applied([
+        brii::AppliedFilter::new("status", "Status: Paid"),
+        brii::AppliedFilter::new("country", "Country: USA"),
+      ])
+      .on_remove(move |key, _, _| note(&remove, format!("remove {key}")))
+      .on_clear_all(move |_, _| note(&clear, "clear"))
+      .into_any_element()
+  });
+
+  assert!(by_role(cx, Role::TextInput, "Search customers").is_some());
+  assert!(
+    by_role(cx, Role::Button, "Status").is_some(),
+    "the app's own controls show"
+  );
+  let remove = by_role(cx, Role::Button, "Remove Country: USA").expect("a tag per filter");
+  click_at(cx, &remove);
+  let clear = by_role(cx, Role::Button, "Clear all").expect("a button to clear them");
+  click_at(cx, &clear);
+  assert_eq!(logged(&log), ["remove country", "clear"]);
+}
+
+#[gpui::test]
+fn filters_with_none_in_use_offer_nothing_to_clear(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, window, cx| {
+    let query = window.use_keyed_state("query", cx, |window, cx| {
+      gpui_base::input::InputState::new(window, cx).placeholder("Search customers")
+    });
+    brii::Filters::new("filters", &query)
+      .on_clear_all(|_, _| {})
+      .into_any_element()
+  });
+
+  assert!(by_role(cx, Role::Button, "Clear all").is_none());
+}
+
+#[gpui::test]
+fn two_lists_and_two_tables_side_by_side_each_reach_assistive_technology(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    let list = |id: &'static str, name: &'static str| {
+      brii::ResourceList::new(id)
+        .resource_name("customer", "customers")
+        .items([brii::ResourceItem::new(name)])
+        .selected([0])
+        .on_select(|_, _, _| {})
+    };
+    let table = |id: &'static str, order: &'static str| {
+      brii::IndexTable::new(id)
+        .resource_name("order", "orders")
+        .columns([brii::DataColumn::new("Order")])
+        .rows([[order]])
+        .selected([0])
+        .on_select(|_, _, _| {})
+    };
+    div()
+      .flex()
+      .flex_col()
+      .child(list("first", "Mae Jemison"))
+      .child(list("second", "Ellen Ochoa"))
+      .child(brii::ResourceList::new("empty-a").resource_name("customer", "customers"))
+      .child(brii::ResourceList::new("empty-b").resource_name("customer", "customers"))
+      .child(table("orders-a", "#1001"))
+      .child(table("orders-b", "#1002"))
+      .into_any_element()
+  });
+
+  // Each has its own nodes: a repeated one would stop the draw.
+  assert!(text_shown(cx, "1 selected"));
+  assert!(text_shown(cx, "No customers found"));
+  let boxes = cx.update(|window, _| {
+    snapshots(window)
+      .into_iter()
+      .filter(|node| {
+        node.role() == Some(Role::CheckBox)
+          && node
+            .label()
+            .is_some_and(|label| label.starts_with("Select all"))
+      })
+      .count()
+  });
+  assert_eq!(boxes, 4, "a box for all rows in each list and table");
+}
+
+#[gpui::test]
+fn a_selection_without_a_listener_shows_nothing_picked(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .flex()
+      .flex_col()
+      .child(
+        brii::ResourceList::new("customers")
+          .resource_name("customer", "customers")
+          .items([brii::ResourceItem::new("Mae Jemison")])
+          .selected([0])
+          .bulk_actions([Button::new("tag", "Add tag").into_any_element()]),
+      )
+      .child(
+        brii::IndexTable::new("orders")
+          .columns([brii::DataColumn::new("Order")])
+          .rows([["#1001"]])
+          .selected([0])
+          .bulk_actions([Button::new("archive", "Archive").into_any_element()]),
+      )
+      .into_any_element()
+  });
+
+  assert!(
+    !text_shown(cx, "1 selected"),
+    "nothing can be picked, so nothing is"
+  );
+  assert!(text_shown(cx, "Showing 1 customer"));
+  assert!(by_role(cx, Role::Button, "Add tag").is_none());
+  assert!(by_role(cx, Role::Button, "Archive").is_none());
+}
+
+#[gpui::test]
+fn an_index_table_ignores_picks_past_its_rows_and_has_nothing_to_pick_when_empty(
+  cx: &mut TestAppContext,
+) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    let table = |id: &'static str| {
+      brii::IndexTable::new(id)
+        .columns([brii::DataColumn::new("Order")])
+        .on_select(|_, _, _| {})
+    };
+    div()
+      .flex()
+      .flex_col()
+      .child(
+        table("one")
+          .resource_name("order", "orders")
+          .rows([["#1001"]])
+          .selected([0, 5]),
+      )
+      .child(table("none").resource_name("draft", "drafts"))
+      .into_any_element()
+  });
+
+  assert!(
+    text_shown(cx, "1 selected"),
+    "the pick past the rows does not count"
+  );
+  let all = by_role(cx, Role::CheckBox, "Select all orders").expect("the box for all rows");
+  assert_eq!(all.checked(), Some(true), "the one row is all of them");
+  let none = by_role(cx, Role::CheckBox, "Select all drafts").expect("the box for all rows");
+  assert_eq!(none.disabled(), Some(true), "there is nothing to pick");
+}

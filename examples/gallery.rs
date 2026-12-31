@@ -3,14 +3,15 @@
 //! theme it opens with; otherwise it follows the system.
 
 use brii::{
-  Appearance, Avatar, AvatarSize, Background, Banner, Border, Button, ButtonGroup, ButtonGroupItem,
-  ButtonVariant, CalendarState, Checkbox, Collapsible, ColorPicker, ColorPickerState, Combobox,
-  ControlSize, DataColumn, DataTable, DatePicker, DescriptionList, DropZone, DroppedFiles,
-  EmptyState, HeadingLevel, IconName, InlineError, InputState, Link, Menu, MenuItem, Modal,
-  NumberField, Pagination, Popover, ProgressBar, RadioGroup, RadioOption, Radius, RangeSlider,
-  Select, SelectOption, Sheet, Skeleton, Slider, SliderState, SortDirection, Space, Spinner,
-  Switch, TabItem, Tabs, Tag, TextColor, TextField, Theme, Thumbnail, Toast, Tone, Tooltip, badge,
-  divider, frame, heading, hstack, kbd, paragraph, stack, text,
+  Appearance, AppliedFilter, Avatar, AvatarSize, Background, Banner, Border, Button, ButtonGroup,
+  ButtonGroupItem, ButtonVariant, CalendarState, Checkbox, Collapsible, ColorPicker,
+  ColorPickerState, Combobox, ControlSize, DataColumn, DataTable, DatePicker, DescriptionList,
+  DropZone, DroppedFiles, EmptyState, Filters, HeadingLevel, IconName, IndexTable, InlineError,
+  InputState, Link, Menu, MenuItem, Modal, NumberField, Pagination, Popover, ProgressBar,
+  RadioGroup, RadioOption, Radius, RangeSlider, ResourceItem, ResourceList, Select, SelectOption,
+  Sheet, Skeleton, Slider, SliderState, SortDirection, Space, Spinner, Switch, TabItem, Tabs, Tag,
+  TextColor, TextField, Theme, Thumbnail, Toast, Tone, Tooltip, badge, divider, frame, heading,
+  hstack, kbd, paragraph, stack, text,
 };
 use gpui::{
   App, Bounds, Context, Entity, IntoElement, Render, SharedString, Window, WindowBounds,
@@ -31,6 +32,10 @@ struct Gallery {
   volume: Entity<SliderState>,
   price: Entity<SliderState>,
   uploaded: SharedString,
+  customer_search: Entity<InputState>,
+  in_usa: bool,
+  picked_customers: Vec<usize>,
+  picked_orders: Vec<usize>,
   notifications: bool,
   updates: bool,
   terms: bool,
@@ -80,6 +85,10 @@ impl Gallery {
           .default_value(50.0..200.0)
       }),
       uploaded: "Nothing added yet".into(),
+      customer_search: cx.new(|cx| InputState::new(window, cx).placeholder("Search customers")),
+      in_usa: true,
+      picked_customers: Vec::new(),
+      picked_orders: vec![1],
       notifications: true,
       updates: false,
       terms: false,
@@ -458,6 +467,104 @@ impl Render for Gallery {
                   .child(text(self.uploaded.clone()).color(TextColor::Subdued)),
               ),
           ))
+          .child(section("Records", {
+            let customers = [
+              ("Mae Jemison", "Decatur, USA", "4 orders"),
+              ("Ellen Ochoa", "Los Angeles, USA", "2 orders"),
+              (
+                "Katherine Johnson",
+                "White Sulphur Springs, USA",
+                "7 orders",
+              ),
+            ];
+            stack()
+              .gap(Space::Base)
+              .child(
+                ResourceList::new("customers")
+                  .resource_name("customer", "customers")
+                  .filters(
+                    Filters::new("customer-filters", &self.customer_search)
+                      .child(
+                        Button::new("location", "Location")
+                          .size(ControlSize::Small)
+                          .on_click(cx.listener(|this, _, _, cx| {
+                            this.in_usa = true;
+                            cx.notify();
+                          })),
+                      )
+                      .applied(
+                        self
+                          .in_usa
+                          .then(|| AppliedFilter::new("location", "Location: USA")),
+                      )
+                      .on_remove(cx.listener(|this, _: &SharedString, _, cx| {
+                        this.in_usa = false;
+                        cx.notify();
+                      }))
+                      .on_clear_all({
+                        let gallery = cx.entity();
+                        move |_, cx| {
+                          gallery.update(cx, |gallery, cx| {
+                            gallery.in_usa = false;
+                            cx.notify();
+                          })
+                        }
+                      }),
+                  )
+                  .items(customers.into_iter().map(|(name, place, orders)| {
+                    ResourceItem::new(name)
+                      .details(place)
+                      .details(orders)
+                      .media(Avatar::new(name, name).size(AvatarSize::Small))
+                      .on_open({
+                        let gallery = cx.entity();
+                        move |_, cx| {
+                          gallery.update(cx, |gallery, cx| {
+                            gallery.last_action = format!("Opened {name}").into();
+                            cx.notify();
+                          })
+                        }
+                      })
+                  }))
+                  .selected(self.picked_customers.clone())
+                  .on_select(cx.listener(|this, picked: &Vec<usize>, _, cx| {
+                    this.picked_customers = picked.clone();
+                    cx.notify();
+                  }))
+                  .bulk_actions([Button::new("tag-customers", "Add tag")
+                    .size(ControlSize::Small)
+                    .into_any_element()]),
+              )
+              .child(
+                IndexTable::new("picked-orders")
+                  .label("Orders to fulfil")
+                  .resource_name("order", "orders")
+                  .columns([
+                    DataColumn::new("Order"),
+                    DataColumn::new("Customer"),
+                    DataColumn::new("Total").numeric(),
+                  ])
+                  .rows([
+                    ["#1004", "Mae Jemison", "$64.00"],
+                    ["#1005", "Ellen Ochoa", "$12.75"],
+                    ["#1006", "Katherine Johnson", "$230.10"],
+                  ])
+                  .selected(self.picked_orders.clone())
+                  .on_select(cx.listener(|this, picked: &Vec<usize>, _, cx| {
+                    this.picked_orders = picked.clone();
+                    cx.notify();
+                  }))
+                  .bulk_actions([
+                    Button::new("fulfil", "Fulfil")
+                      .size(ControlSize::Small)
+                      .into_any_element(),
+                    Button::new("print", "Print labels")
+                      .size(ControlSize::Small)
+                      .variant(ButtonVariant::Tertiary)
+                      .into_any_element(),
+                  ]),
+              )
+          }))
           .child(section(
             "Groups and panels",
             stack()

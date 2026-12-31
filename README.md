@@ -53,7 +53,7 @@ Switch themes at any time with `brii::set_theme`.
 | Typography | `Text`, `Paragraph`, `Heading`, `List`, `DescriptionList` |
 | Actions | `Button`, `ButtonGroup`, `Link`, `Menu` |
 | Forms | `TextField`, `NumberField`, `Combobox`, `DatePicker`, `ColorPicker`, `Checkbox`, `RadioGroup`, `Switch`, `Select`, `Slider`, `RangeSlider`, `DropZone` |
-| Data | `DataTable` |
+| Data | `DataTable`, `IndexTable`, `ResourceList`, `Filters` |
 | Navigation | `Tabs`, `Pagination` |
 | Overlays | `Modal`, `Sheet`, `Popover`, `Menu`, `Tooltip` |
 | Feedback | `Badge`, `Banner`, `Toast`, `InlineError`, `ProgressBar`, `Spinner`, `Skeleton`, `EmptyState` |
@@ -73,8 +73,7 @@ Some Polaris components are here under another name or are covered by one that i
 | `SkeletonBodyText`, `SkeletonDisplayText`, `SkeletonThumbnail` | `Skeleton` |
 | `Scrollable` | GPUI's own `overflow_y_scroll` |
 
-Not ported yet, and open to adding: `IndexTable` and `ResourceList`
-(tables and lists with selectable rows), `Filters`, `MediaCard`, `VideoThumbnail`.
+Not ported yet, and open to adding: `MediaCard`, `VideoThumbnail`.
 
 Left out on purpose, because they are the frame of the Shopify admin rather than parts of a
 screen: `Frame`, `TopBar`, `Navigation`, `FullscreenBar`, `AppProvider`, `AccountConnection`,

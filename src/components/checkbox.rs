@@ -24,6 +24,7 @@ type ChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 pub struct Checkbox {
   id: ElementId,
   label: Option<SharedString>,
+  accessibility_label: Option<SharedString>,
   details: Option<SharedString>,
   checked: bool,
   indeterminate: bool,
@@ -36,6 +37,7 @@ impl Checkbox {
     Self {
       id: id.into(),
       label: None,
+      accessibility_label: None,
       details: None,
       checked: false,
       indeterminate: false,
@@ -47,6 +49,13 @@ impl Checkbox {
   /// What the option is, beside the box. Clicking it toggles the box too.
   pub fn label(mut self, label: impl Into<SharedString>) -> Self {
     self.label = Some(label.into());
+    self
+  }
+
+  /// What assistive technology announces in place of the label, for a box shown without one,
+  /// such as the one that picks a row of a table.
+  pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+    self.accessibility_label = Some(label.into());
     self
   }
 
@@ -161,7 +170,9 @@ impl RenderOnce for Checkbox {
       .state(state)
       .disabled(self.disabled)
       .track_focus(&focus_handle)
-      .when_some(self.label, |this, label| this.accessibility_label(label))
+      .when_some(self.accessibility_label.or(self.label), |this, label| {
+        this.accessibility_label(label)
+      })
       .when_some(self.on_change, |this, on_change| {
         this.on_change(move |state, _, window, cx| {
           on_change(&(state == CheckboxState::Checked), window, cx)
