@@ -52,12 +52,12 @@ Switch themes at any time with `brii::set_theme`.
 | Layout | `Page`, `Layout`, `Frame`, `Stack`, `Divider`, `Card`, `Collapsible` |
 | Typography | `Text`, `Paragraph`, `Heading`, `List`, `DescriptionList` |
 | Actions | `Button`, `ButtonGroup`, `Link`, `Menu` |
-| Forms | `TextField`, `NumberField`, `Combobox`, `DatePicker`, `ColorPicker`, `Checkbox`, `RadioGroup`, `Switch`, `Select`, `Slider`, `RangeSlider`, `DropZone` |
+| Forms | `TextField`, `TextArea`, `NumberField`, `TimeField`, `PinInput`, `Combobox`, `DatePicker`, `ColorPicker`, `Checkbox`, `RadioGroup`, `Switch`, `Select`, `Slider`, `RangeSlider`, `DropZone` |
 | Data | `DataTable`, `IndexTable`, `ResourceList`, `Filters` |
 | Navigation | `Tabs`, `Pagination` |
 | Overlays | `Modal`, `Sheet`, `Popover`, `Menu`, `Tooltip` |
 | Feedback | `Badge`, `Banner`, `Toast`, `InlineError`, `ProgressBar`, `Spinner`, `Skeleton`, `EmptyState` |
-| Media | `Icon`, `Kbd`, `Avatar`, `Thumbnail`, `Tag` |
+| Media | `Icon`, `Kbd`, `Avatar`, `Thumbnail`, `VideoThumbnail`, `MediaCard`, `Tag` |
 
 ### Against Polaris
 
@@ -72,8 +72,6 @@ Some Polaris components are here under another name or are covered by one that i
 | `KeyboardKey` | `Kbd` |
 | `SkeletonBodyText`, `SkeletonDisplayText`, `SkeletonThumbnail` | `Skeleton` |
 | `Scrollable` | GPUI's own `overflow_y_scroll` |
-
-Not ported yet, and open to adding: `MediaCard`, `VideoThumbnail`.
 
 Left out on purpose, because they are the frame of the Shopify admin rather than parts of a
 screen: `Frame`, `TopBar`, `Navigation`, `FullscreenBar`, `AppProvider`, `AccountConnection`,

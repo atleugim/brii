@@ -605,6 +605,7 @@ dependencies = [
  "gpui",
  "gpui-base",
  "gpui_platform",
+ "jiff 1.1.1",
 ]
 
 [[package]]

@@ -6,12 +6,13 @@ use brii::{
   Appearance, AppliedFilter, Avatar, AvatarSize, Background, Banner, Border, Button, ButtonGroup,
   ButtonGroupItem, ButtonVariant, CalendarState, Checkbox, Collapsible, ColorPicker,
   ColorPickerState, Combobox, ControlSize, DataColumn, DataTable, DatePicker, DescriptionList,
-  DropZone, DroppedFiles, EmptyState, Filters, HeadingLevel, IconName, IndexTable, InlineError,
-  InputState, Link, Menu, MenuItem, Modal, NumberField, Pagination, Popover, ProgressBar,
-  RadioGroup, RadioOption, Radius, RangeSlider, ResourceItem, ResourceList, Select, SelectOption,
-  Sheet, Skeleton, Slider, SliderState, SortDirection, Space, Spinner, Switch, TabItem, Tabs, Tag,
-  TextColor, TextField, Theme, Thumbnail, Toast, Tone, Tooltip, badge, divider, frame, heading,
-  hstack, kbd, paragraph, stack, text,
+  DropZone, DroppedFiles, EmptyState, Filters, HeadingLevel, HourCycle, IconName, IndexTable,
+  InlineError, InputState, Link, MediaCard, Menu, MenuItem, Modal, NumberField, OtpState,
+  Pagination, PinInput, Popover, ProgressBar, RadioGroup, RadioOption, Radius, RangeSlider,
+  ResourceItem, ResourceList, Select, SelectOption, Sheet, Skeleton, Slider, SliderState,
+  SortDirection, Space, Spinner, Switch, TabItem, Tabs, Tag, TextArea, TextColor, TextField,
+  TextareaState, Theme, Thumbnail, TimeField, TimeFieldState, Toast, Tone, Tooltip, VideoThumbnail,
+  badge, divider, frame, heading, hstack, kbd, paragraph, stack, text,
 };
 use gpui::{
   App, Bounds, Context, Entity, IntoElement, Render, SharedString, Window, WindowBounds,
@@ -20,6 +21,9 @@ use gpui::{
 
 struct Gallery {
   name: Entity<InputState>,
+  note: Entity<TextareaState>,
+  starts_at: Entity<TimeFieldState>,
+  code: Entity<OtpState>,
   email: Entity<InputState>,
   quantity: Entity<InputState>,
   country: Entity<InputState>,
@@ -55,6 +59,13 @@ impl Gallery {
   fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
     Self {
       name: cx.new(|cx| InputState::new(window, cx).placeholder("Ada Lovelace")),
+      note: cx.new(|cx| {
+        TextareaState::new(window, cx)
+          .auto_grow(3, 8)
+          .placeholder("Add a note for the team")
+      }),
+      starts_at: cx.new(|cx| TimeFieldState::new(window, cx).hour_cycle(HourCycle::H12)),
+      code: cx.new(|cx| OtpState::new(6, window, cx)),
       email: cx.new(|cx| InputState::new(window, cx).default_value("ada@")),
       quantity: cx.new(|cx| {
         InputState::new(window, cx)
@@ -176,7 +187,19 @@ impl Render for Gallery {
                   .label("Email")
                   .error(email_error),
               )
-              .child(TextField::new(&self.search).prefix(IconName::Search)),
+              .child(TextField::new(&self.search).prefix(IconName::Search))
+              .child(
+                TextArea::new(&self.note)
+                  .label("Note")
+                  .details("It grows with the text, up to eight lines."),
+              )
+              .child(
+                hstack()
+                  .gap(Space::Large100)
+                  .items_start()
+                  .child(TimeField::new("starts-at", &self.starts_at).label("Starts at"))
+                  .child(PinInput::new("code", &self.code).label("Verification code")),
+              ),
           ))
           .child(section(
             "Selection",
@@ -565,6 +588,59 @@ impl Render for Gallery {
                   ]),
               )
           }))
+          .child(section(
+            "Media cards",
+            stack()
+              .gap(Space::Base)
+              .child(
+                MediaCard::new("editor-tour")
+                  .title("Get to know the editor")
+                  .description("A two-minute tour of the tools you will use most.")
+                  .media(
+                    VideoThumbnail::new("editor-tour-video", "Editor tour")
+                      .length(124)
+                      .watched(40)
+                      .on_play({
+                        let gallery = cx.entity();
+                        move |_, cx| {
+                          gallery.update(cx, |gallery, cx| {
+                            gallery.last_action = "Played the editor tour".into();
+                            cx.notify();
+                          })
+                        }
+                      }),
+                  )
+                  .actions([
+                    Button::new("start-tour", "Start the tour")
+                      .variant(ButtonVariant::Primary)
+                      .into_any_element(),
+                    Button::new("later", "Later")
+                      .variant(ButtonVariant::Tertiary)
+                      .into_any_element(),
+                  ])
+                  .on_dismiss({
+                    let gallery = cx.entity();
+                    move |_, cx| {
+                      gallery.update(cx, |gallery, cx| {
+                        gallery.last_action = "Dismissed the tour".into();
+                        cx.notify();
+                      })
+                    }
+                  }),
+              )
+              .child(
+                div().w(px(300.0)).child(
+                  MediaCard::new("shortcuts")
+                    .portrait(true)
+                    .title("Work faster with shortcuts")
+                    .description("Press ⌘K anywhere to find a command.")
+                    .media(VideoThumbnail::new("shortcuts-video", "Shortcuts").length(45))
+                    .actions([
+                      Button::new("shortcuts-learn", "See all shortcuts").into_any_element()
+                    ]),
+                ),
+              ),
+          ))
           .child(section(
             "Groups and panels",
             stack()

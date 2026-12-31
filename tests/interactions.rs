@@ -3791,3 +3791,319 @@ fn an_index_table_ignores_picks_past_its_rows_and_has_nothing_to_pick_when_empty
   let none = by_role(cx, Role::CheckBox, "Select all drafts").expect("the box for all rows");
   assert_eq!(none.disabled(), Some(true), "there is nothing to pick");
 }
+
+#[gpui::test]
+fn a_video_thumbnail_plays_from_the_pointer_and_the_keyboard(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    div()
+      .w(px(320.0))
+      .child(
+        brii::VideoThumbnail::new("tour", "Product tour")
+          .length(83)
+          .watched(40)
+          .on_play(move |_, _| note(&log, "play")),
+      )
+      .into_any_element()
+  });
+
+  let video = by_role(cx, Role::Button, "Play Product tour").expect("the still is one button");
+  assert_eq!(
+    video.description(),
+    Some("1 minute, 23 seconds"),
+    "the length in words"
+  );
+  assert!(text_shown(cx, "1:23"));
+  keys(cx, "tab");
+  press(cx, "enter");
+  assert_eq!(logged(&log), ["play"], "Tab reaches it and Enter plays");
+  click_at(cx, &video);
+  assert_eq!(logged(&log), ["play", "play"]);
+}
+
+#[gpui::test]
+fn a_media_card_has_a_heading_its_actions_and_a_dismiss_button(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let (action, dismiss) = (log.clone(), log.clone());
+    div()
+      .w(px(560.0))
+      .flex()
+      .flex_col()
+      .child(
+        brii::MediaCard::new("tip")
+          .title("Get to know the editor")
+          .description("A short tour of the tools you will use most.")
+          .image("https://example.com/editor.png", "The editor")
+          .actions([Button::new("start", "Start the tour")
+            .on_click(move |_, _, _| note(&action, "start"))
+            .into_any_element()])
+          .on_dismiss(move |_, _| note(&dismiss, "dismiss")),
+      )
+      .child(
+        brii::MediaCard::new("plain")
+          .title("Decorated")
+          .image("https://example.com/pattern.png", "")
+          .portrait(true),
+      )
+      .into_any_element()
+  });
+
+  assert!(by_role(cx, Role::Heading, "Get to know the editor").is_some());
+  assert!(by_role(cx, Role::Heading, "Decorated").is_some());
+  assert!(text_shown(
+    cx,
+    "A short tour of the tools you will use most."
+  ));
+  assert!(
+    by_role(cx, Role::Image, "The editor").is_some(),
+    "the picture is named by its alt"
+  );
+  let images = cx.update(|window, _| {
+    snapshots(window)
+      .into_iter()
+      .filter(|node| node.role() == Some(Role::Image))
+      .count()
+  });
+  assert_eq!(images, 1, "a picture with no alt stays out of the way");
+  let start = by_role(cx, Role::Button, "Start the tour").expect("the action");
+  click_at(cx, &start);
+  let dismiss = by_role(cx, Role::Button, "Dismiss").expect("a close button");
+  click_at(cx, &dismiss);
+  assert_eq!(logged(&log), ["start", "dismiss"]);
+  assert!(by_role(cx, Role::Button, "Dismiss").is_some());
+}
+
+#[gpui::test]
+fn a_text_area_takes_several_lines_and_is_named_for_assistive_technology(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::TextareaState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let note = slot
+        .borrow_mut()
+        .get_or_insert_with(|| {
+          cx.new(|cx| {
+            brii::TextareaState::new(window, cx)
+              .auto_grow(3, 6)
+              .placeholder("Add a note")
+          })
+        })
+        .clone();
+      div()
+        .w(px(320.0))
+        .flex()
+        .flex_col()
+        .child(brii::TextArea::new(&note).label("Note"))
+        .into_any_element()
+    }
+  });
+  let note = slot.borrow().clone().expect("the field is drawn");
+
+  let field = by_role(cx, Role::MultilineTextInput, "Note").expect("a labelled multi-line input");
+  assert_eq!(field.placeholder(), Some("Add a note"));
+  click_at(cx, &field);
+  cx.simulate_input("First line");
+  keys(cx, "enter");
+  cx.simulate_input("Second line");
+  draw(cx);
+  assert_eq!(
+    cx.update(|_, cx| note.read(cx).value()).as_ref(),
+    "First line\nSecond line",
+    "Enter starts a new line"
+  );
+}
+
+#[gpui::test]
+fn a_time_field_is_named_by_its_label_and_takes_typed_and_stepped_times(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::TimeFieldState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let start = slot
+        .borrow_mut()
+        .get_or_insert_with(|| cx.new(|cx| brii::TimeFieldState::new(window, cx)))
+        .clone();
+      brii::TimeField::new("start", &start)
+        .label("Starts at")
+        .details("In your local time.")
+        .into_any_element()
+    }
+  });
+  let start = slot.borrow().clone().expect("the field is drawn");
+
+  assert!(
+    by_role(cx, Role::Group, "Starts at").is_some(),
+    "the label names the field"
+  );
+  assert!(
+    text_shown(cx, "In your local time."),
+    "assistive technology reads the details"
+  );
+  let input = cx.update(|window, _| {
+    snapshots(window)
+      .into_iter()
+      .find(|element| element.role() == Some(Role::TimeInput))
+      .expect("a time input")
+  });
+  click_at(cx, &input);
+  keys(cx, "0 9 3 0");
+  assert_eq!(
+    cx.update(|_, cx| start.read(cx).time()),
+    brii::Time::new(9, 30, 0, 0).unwrap()
+  );
+  keys(cx, "up");
+  assert_eq!(
+    cx.update(|_, cx| start.read(cx).time()),
+    brii::Time::new(9, 31, 0, 0).unwrap(),
+    "Up steps the part in focus"
+  );
+}
+
+#[gpui::test]
+fn a_pin_input_fills_its_boxes_and_says_when_the_code_is_complete(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::OtpState>>));
+  let log = Log::default();
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    let log = log.clone();
+    move |_, window, cx| {
+      let code = slot
+        .borrow_mut()
+        .get_or_insert_with(|| {
+          let code = cx.new(|cx| brii::OtpState::new(4, window, cx));
+          let log = log.clone();
+          cx.subscribe(&code, move |_, _, event, _| {
+            if let brii::OtpEvent::Complete = event {
+              note(&log, "complete");
+            }
+          })
+          .detach();
+          code
+        })
+        .clone();
+      brii::PinInput::new("code", &code)
+        .label("Verification code")
+        .into_any_element()
+    }
+  });
+  let code = slot.borrow().clone().expect("the field is drawn");
+
+  let input = by_role(cx, Role::TextInput, "Verification code").expect("the label names the boxes");
+  assert_eq!(input.description(), Some("4 digits"));
+  click(cx, "boxes");
+  assert!(
+    by_role(cx, Role::TextInput, "Verification code")
+      .is_some_and(|input| input.focused() == Some(true)),
+    "a click focuses the named input"
+  );
+  keys(cx, "1 2 a 3");
+  assert_eq!(
+    cx.update(|_, cx| code.read(cx).value().clone()).as_ref(),
+    "123",
+    "only digits go in"
+  );
+  assert!(logged(&log).is_empty());
+  keys(cx, "backspace 9 8");
+  assert_eq!(
+    cx.update(|_, cx| code.read(cx).value().clone()).as_ref(),
+    "1298"
+  );
+  assert_eq!(logged(&log), ["complete"]);
+  assert_eq!(
+    by_role(cx, Role::TextInput, "Verification code")
+      .and_then(|input| input.value().map(str::to_owned)),
+    Some("1298".to_owned()),
+    "assistive technology reads the code"
+  );
+}
+
+#[gpui::test]
+fn dismissing_a_portrait_video_card_does_not_play_the_video(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let (play, dismiss) = (log.clone(), log.clone());
+    div()
+      .w(px(320.0))
+      .child(
+        brii::MediaCard::new("tour")
+          .title("Take the tour")
+          .media(
+            brii::VideoThumbnail::new("video", "The tour")
+              .length(90)
+              .on_play(move |_, _| note(&play, "play")),
+          )
+          .portrait(true)
+          .on_dismiss(move |_, _| note(&dismiss, "dismiss")),
+      )
+      .into_any_element()
+  });
+
+  let dismiss = by_role(cx, Role::Button, "Dismiss").expect("a close button");
+  click_at(cx, &dismiss);
+  assert_eq!(logged(&log), ["dismiss"]);
+}
+
+#[gpui::test]
+fn a_masked_pin_input_takes_focus_from_tab_and_keeps_its_code_quiet(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::OtpState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let code = slot
+        .borrow_mut()
+        .get_or_insert_with(|| cx.new(|cx| brii::OtpState::new(4, window, cx).masked(true)))
+        .clone();
+      brii::PinInput::new("pin", &code)
+        .label("PIN")
+        .into_any_element()
+    }
+  });
+  let code = slot.borrow().clone().expect("the field is drawn");
+
+  keys(cx, "tab");
+  let input = by_role(cx, Role::TextInput, "PIN").expect("a named input");
+  assert_eq!(input.focused(), Some(true), "Tab reaches the boxes");
+  keys(cx, "4 2");
+  assert_eq!(
+    cx.update(|_, cx| code.read(cx).value().clone()).as_ref(),
+    "42"
+  );
+  let input = by_role(cx, Role::TextInput, "PIN").expect("a named input");
+  assert_ne!(input.value(), Some("42"), "a masked code is not read out");
+}
+
+#[gpui::test]
+fn the_wheel_scrolls_past_a_media_card_dismiss_button(cx: &mut TestAppContext) {
+  let scroll = gpui::ScrollHandle::new();
+  let (cx, _, _) = open(cx, {
+    let scroll = scroll.clone();
+    move |_, _, _| {
+      div()
+        .id("page")
+        .w(px(320.0))
+        .h(px(200.0))
+        .overflow_y_scroll()
+        .track_scroll(&scroll)
+        .child(
+          brii::MediaCard::new("tour")
+            .title("Take the tour")
+            .media(brii::VideoThumbnail::new("video", "The tour").on_play(|_, _| {}))
+            .portrait(true)
+            .on_dismiss(|_, _| {}),
+        )
+        .child(div().h(px(800.0)))
+        .into_any_element()
+    }
+  });
+
+  let dismiss = by_role(cx, Role::Button, "Dismiss").expect("a close button");
+  cx.simulate_event(gpui::ScrollEvent {
+    position: dismiss.bounds().center(),
+    delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(-40.0))),
+    ..Default::default()
+  });
+  draw(cx);
+  assert!(
+    scroll.offset().y < px(0.0),
+    "the page scrolls under the pointer"
+  );
+}
