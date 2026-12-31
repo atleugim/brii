@@ -3,10 +3,10 @@
 //! theme it opens with; otherwise it follows the system.
 
 use brii::{
-  Appearance, Background, Border, Button, ButtonVariant, Checkbox, ControlSize, HeadingLevel,
-  IconName, InputState, Link, Menu, MenuItem, Radius, Select, SelectOption, Slider, SliderState,
-  Space, Switch, TextColor, TextField, Theme, Tone, Tooltip, badge, divider, frame, heading,
-  hstack, kbd, paragraph, stack, text,
+  Appearance, Avatar, AvatarSize, Background, Banner, Border, Button, ButtonVariant, Checkbox,
+  ControlSize, HeadingLevel, IconName, InputState, Link, Menu, MenuItem, ProgressBar, Radius,
+  Select, SelectOption, Slider, SliderState, Space, Spinner, Switch, Tag, TextColor, TextField,
+  Theme, Tone, Tooltip, badge, divider, frame, heading, hstack, kbd, paragraph, stack, text,
 };
 use gpui::{
   App, Bounds, Context, Entity, IntoElement, Render, SharedString, Window, WindowBounds,
@@ -24,6 +24,8 @@ struct Gallery {
   dark_mode: bool,
   language: Option<SharedString>,
   last_action: SharedString,
+  banner_shown: bool,
+  tags: Vec<SharedString>,
 }
 
 impl Gallery {
@@ -45,6 +47,10 @@ impl Gallery {
       dark_mode: Theme::of(cx).appearance == Appearance::Dark,
       language: Some("en".into()),
       last_action: "Nothing yet".into(),
+      banner_shown: true,
+      tags: ["Design", "Rust", "Accessibility"]
+        .map(SharedString::from)
+        .to_vec(),
     }
   }
 }
@@ -259,6 +265,91 @@ impl Render for Gallery {
                 hstack()
                   .gap(Space::Small200)
                   .children(tones.map(|(label, tone)| badge(label).tone(tone).strong(true))),
+              ),
+          ))
+          .child(section(
+            "Feedback",
+            stack()
+              .gap(Space::Base)
+              .when(self.banner_shown, |this| {
+                this.child(
+                  Banner::new("update")
+                    .title("A new version is ready")
+                    .child(paragraph("Restart to finish updating."))
+                    .on_dismiss({
+                      let gallery = cx.entity();
+                      move |_, cx| {
+                        gallery.update(cx, |gallery, cx| {
+                          gallery.banner_shown = false;
+                          cx.notify();
+                        })
+                      }
+                    }),
+                )
+              })
+              .child(
+                Banner::new("saved")
+                  .tone(Tone::Success)
+                  .title("Your changes were saved"),
+              )
+              .child(
+                Banner::new("quota")
+                  .tone(Tone::Warning)
+                  .title("You are close to your storage limit")
+                  .child(paragraph("Remove old files or upgrade your plan.")),
+              )
+              .child(
+                Banner::new("failed")
+                  .tone(Tone::Critical)
+                  .title("The payment didn't go through"),
+              )
+              .child(
+                ProgressBar::new("upload")
+                  .progress(65.0)
+                  .label("Uploading photos"),
+              )
+              .child(
+                ProgressBar::new("failed-upload")
+                  .progress(30.0)
+                  .tone(Tone::Critical)
+                  .label("Failed upload"),
+              )
+              .child(
+                ProgressBar::new("sync")
+                  .indeterminate(true)
+                  .label("Syncing"),
+              )
+              .child(
+                hstack()
+                  .gap(Space::Small200)
+                  .child(Spinner::new("loading"))
+                  .child(text("Loading orders").color(TextColor::Subdued)),
+              ),
+          ))
+          .child(section(
+            "Tags and avatars",
+            stack()
+              .gap(Space::Base)
+              .child(hstack().gap(Space::Small200).children(
+                self.tags.iter().cloned().enumerate().map(|(index, label)| {
+                  let removed = label.clone();
+                  Tag::new(("tag", index), label).on_remove({
+                    let gallery = cx.entity();
+                    move |_, cx| {
+                      gallery.update(cx, |gallery, cx| {
+                        gallery.tags.retain(|tag| *tag != removed);
+                        cx.notify();
+                      })
+                    }
+                  })
+                }),
+              ))
+              .child(
+                hstack()
+                  .gap(Space::Small200)
+                  .child(Avatar::new("ada-small", "Ada Lovelace").size(AvatarSize::Small))
+                  .child(Avatar::new("grace", "Grace Hopper"))
+                  .child(Avatar::new("alan", "Alan Turing").size(AvatarSize::Large)),
               ),
           ))
           .child(section(

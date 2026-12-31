@@ -1157,3 +1157,131 @@ fn rows_added_after_the_focused_one_leave_the_scroll_alone(cx: &mut TestAppConte
     "and stays where it was scrolled to"
   );
 }
+
+#[gpui::test]
+fn a_progress_bar_tells_assistive_technology_how_far_along_it_is(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .w(px(200.0))
+      .child(
+        brii::ProgressBar::new("upload")
+          .progress(40.0)
+          .label("Uploading photos"),
+      )
+      .child(
+        brii::ProgressBar::new("sync")
+          .indeterminate(true)
+          .label("Syncing"),
+      )
+      .into_any_element()
+  });
+
+  let upload = element(cx, "upload");
+  assert_eq!(upload.role(), Some(Role::ProgressIndicator));
+  assert_eq!(upload.label(), Some("Uploading photos"));
+  assert_eq!(upload.numeric_value(), Some(40.0));
+  assert_eq!(
+    element(cx, "sync").numeric_value(),
+    None,
+    "an unknown amount has no value"
+  );
+}
+
+#[gpui::test]
+fn a_spinner_says_what_is_loading(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .child(brii::Spinner::new("busy"))
+      .child(brii::Spinner::new("orders").label("Loading orders"))
+      .into_any_element()
+  });
+
+  assert!(by_role(cx, Role::ProgressIndicator, "Loading").is_some());
+  assert!(by_role(cx, Role::ProgressIndicator, "Loading orders").is_some());
+}
+
+#[gpui::test]
+fn a_banner_is_announced_by_tone_and_can_be_dismissed(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    div()
+      .flex()
+      .flex_col()
+      .child(
+        brii::Banner::new("saved")
+          .tone(brii::Tone::Success)
+          .title("Saved"),
+      )
+      .child(
+        brii::Banner::new("failed")
+          .tone(brii::Tone::Critical)
+          .title("Payment failed")
+          .on_dismiss(move |_, _| note(&log, "dismissed")),
+      )
+      .into_any_element()
+  });
+
+  assert_eq!(element(cx, "saved").role(), Some(Role::Status));
+  assert_eq!(element(cx, "failed").role(), Some(Role::Alert));
+  let dismiss = by_role(cx, Role::Button, "Dismiss").expect("the dismiss button");
+  click_at(cx, &dismiss);
+  assert_eq!(logged(&log), ["dismissed"]);
+}
+
+#[gpui::test]
+fn a_tag_is_removed_by_its_button(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    div()
+      .flex()
+      .child(brii::Tag::new("design", "Design").on_remove(move |_, _| note(&log, "design")))
+      .child(
+        brii::Tag::new("locked", "Locked")
+          .disabled(true)
+          .on_remove(|_, _| {}),
+      )
+      .into_any_element()
+  });
+
+  let remove = by_role(cx, Role::Button, "Remove Design").expect("the remove button");
+  click_at(cx, &remove);
+  let locked = by_role(cx, Role::Button, "Remove Locked").expect("the disabled one");
+  click_at(cx, &locked);
+  assert_eq!(logged(&log), ["design"]);
+}
+
+#[gpui::test]
+fn an_avatar_is_an_image_named_after_its_person(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    brii::Avatar::new("ada", "Ada Lovelace").into_any_element()
+  });
+
+  let ada = element(cx, "ada");
+  assert_eq!(ada.role(), Some(Role::Image));
+  assert_eq!(ada.label(), Some("Ada Lovelace"));
+}
+
+#[gpui::test]
+fn feedback_and_media_reach_assistive_technology_without_clashing(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .flex()
+      .flex_col()
+      .children((0..2usize).map(|index| {
+        brii::card()
+          .title("Plan")
+          .child(
+            brii::Banner::new(("banner", index))
+              .title("Note")
+              .on_dismiss(|_, _| {}),
+          )
+          .child(brii::Tag::new(("tag", index), "Tag").on_remove(|_, _| {}))
+          .child(brii::Avatar::new(("avatar", index), "Ada Lovelace"))
+          .child(brii::Spinner::new(("spinner", index)))
+          .child(brii::ProgressBar::new(("progress", index)).progress(10.0))
+      }))
+      .into_any_element()
+  });
+  cx.simulate_accessibility_activation();
+  draw(cx);
+}

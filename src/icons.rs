@@ -62,6 +62,7 @@ icons! {
   TriangleAlert => "triangle-alert",
   CircleCheck => "circle-check",
   ExternalLink => "external-link",
+  Loader => "loader-circle",
 }
 
 /// An asset source that serves brii's icons and nothing else.
