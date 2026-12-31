@@ -3791,3 +3791,84 @@ fn an_index_table_ignores_picks_past_its_rows_and_has_nothing_to_pick_when_empty
   let none = by_role(cx, Role::CheckBox, "Select all drafts").expect("the box for all rows");
   assert_eq!(none.disabled(), Some(true), "there is nothing to pick");
 }
+
+#[gpui::test]
+fn a_video_thumbnail_plays_from_the_pointer_and_the_keyboard(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    div()
+      .w(px(320.0))
+      .child(
+        brii::VideoThumbnail::new("tour", "Product tour")
+          .length(83)
+          .watched(40)
+          .on_play(move |_, _| note(&log, "play")),
+      )
+      .into_any_element()
+  });
+
+  let video = by_role(cx, Role::Button, "Play Product tour").expect("the still is one button");
+  assert_eq!(
+    video.description(),
+    Some("1 minute, 23 seconds"),
+    "the length in words"
+  );
+  assert!(text_shown(cx, "1:23"));
+  keys(cx, "tab");
+  press(cx, "enter");
+  assert_eq!(logged(&log), ["play"], "Tab reaches it and Enter plays");
+  click_at(cx, &video);
+  assert_eq!(logged(&log), ["play", "play"]);
+}
+
+#[gpui::test]
+fn a_media_card_has_a_heading_its_actions_and_a_dismiss_button(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let (action, dismiss) = (log.clone(), log.clone());
+    div()
+      .w(px(560.0))
+      .flex()
+      .flex_col()
+      .child(
+        brii::MediaCard::new("tip")
+          .title("Get to know the editor")
+          .description("A short tour of the tools you will use most.")
+          .image("https://example.com/editor.png", "The editor")
+          .actions([Button::new("start", "Start the tour")
+            .on_click(move |_, _, _| note(&action, "start"))
+            .into_any_element()])
+          .on_dismiss(move |_, _| note(&dismiss, "dismiss")),
+      )
+      .child(
+        brii::MediaCard::new("plain")
+          .title("Decorated")
+          .image("https://example.com/pattern.png", "")
+          .portrait(true),
+      )
+      .into_any_element()
+  });
+
+  assert!(by_role(cx, Role::Heading, "Get to know the editor").is_some());
+  assert!(by_role(cx, Role::Heading, "Decorated").is_some());
+  assert!(text_shown(
+    cx,
+    "A short tour of the tools you will use most."
+  ));
+  assert!(
+    by_role(cx, Role::Image, "The editor").is_some(),
+    "the picture is named by its alt"
+  );
+  let images = cx.update(|window, _| {
+    snapshots(window)
+      .into_iter()
+      .filter(|node| node.role() == Some(Role::Image))
+      .count()
+  });
+  assert_eq!(images, 1, "a picture with no alt stays out of the way");
+  let start = by_role(cx, Role::Button, "Start the tour").expect("the action");
+  click_at(cx, &start);
+  let dismiss = by_role(cx, Role::Button, "Dismiss").expect("a close button");
+  click_at(cx, &dismiss);
+  assert_eq!(logged(&log), ["start", "dismiss"]);
+  assert!(by_role(cx, Role::Button, "Dismiss").is_some());
+}

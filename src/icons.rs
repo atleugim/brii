@@ -70,6 +70,7 @@ icons! {
   Inbox => "inbox",
   Calendar => "calendar",
   Upload => "upload",
+  Play => "play",
 }
 
 /// An asset source that serves brii's icons and nothing else.

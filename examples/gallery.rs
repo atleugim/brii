@@ -7,11 +7,11 @@ use brii::{
   ButtonGroupItem, ButtonVariant, CalendarState, Checkbox, Collapsible, ColorPicker,
   ColorPickerState, Combobox, ControlSize, DataColumn, DataTable, DatePicker, DescriptionList,
   DropZone, DroppedFiles, EmptyState, Filters, HeadingLevel, IconName, IndexTable, InlineError,
-  InputState, Link, Menu, MenuItem, Modal, NumberField, Pagination, Popover, ProgressBar,
-  RadioGroup, RadioOption, Radius, RangeSlider, ResourceItem, ResourceList, Select, SelectOption,
-  Sheet, Skeleton, Slider, SliderState, SortDirection, Space, Spinner, Switch, TabItem, Tabs, Tag,
-  TextColor, TextField, Theme, Thumbnail, Toast, Tone, Tooltip, badge, divider, frame, heading,
-  hstack, kbd, paragraph, stack, text,
+  InputState, Link, MediaCard, Menu, MenuItem, Modal, NumberField, Pagination, Popover,
+  ProgressBar, RadioGroup, RadioOption, Radius, RangeSlider, ResourceItem, ResourceList, Select,
+  SelectOption, Sheet, Skeleton, Slider, SliderState, SortDirection, Space, Spinner, Switch,
+  TabItem, Tabs, Tag, TextColor, TextField, Theme, Thumbnail, Toast, Tone, Tooltip, VideoThumbnail,
+  badge, divider, frame, heading, hstack, kbd, paragraph, stack, text,
 };
 use gpui::{
   App, Bounds, Context, Entity, IntoElement, Render, SharedString, Window, WindowBounds,
@@ -565,6 +565,59 @@ impl Render for Gallery {
                   ]),
               )
           }))
+          .child(section(
+            "Media cards",
+            stack()
+              .gap(Space::Base)
+              .child(
+                MediaCard::new("editor-tour")
+                  .title("Get to know the editor")
+                  .description("A two-minute tour of the tools you will use most.")
+                  .media(
+                    VideoThumbnail::new("editor-tour-video", "Editor tour")
+                      .length(124)
+                      .watched(40)
+                      .on_play({
+                        let gallery = cx.entity();
+                        move |_, cx| {
+                          gallery.update(cx, |gallery, cx| {
+                            gallery.last_action = "Played the editor tour".into();
+                            cx.notify();
+                          })
+                        }
+                      }),
+                  )
+                  .actions([
+                    Button::new("start-tour", "Start the tour")
+                      .variant(ButtonVariant::Primary)
+                      .into_any_element(),
+                    Button::new("later", "Later")
+                      .variant(ButtonVariant::Tertiary)
+                      .into_any_element(),
+                  ])
+                  .on_dismiss({
+                    let gallery = cx.entity();
+                    move |_, cx| {
+                      gallery.update(cx, |gallery, cx| {
+                        gallery.last_action = "Dismissed the tour".into();
+                        cx.notify();
+                      })
+                    }
+                  }),
+              )
+              .child(
+                div().w(px(300.0)).child(
+                  MediaCard::new("shortcuts")
+                    .portrait(true)
+                    .title("Work faster with shortcuts")
+                    .description("Press ⌘K anywhere to find a command.")
+                    .media(VideoThumbnail::new("shortcuts-video", "Shortcuts").length(45))
+                    .actions([
+                      Button::new("shortcuts-learn", "See all shortcuts").into_any_element()
+                    ]),
+                ),
+              ),
+          ))
           .child(section(
             "Groups and panels",
             stack()
