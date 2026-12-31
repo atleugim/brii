@@ -850,3 +850,78 @@ fn a_slider_fills_from_the_right_in_a_right_to_left_layout(cx: &mut TestAppConte
   let at = thumb(cx);
   assert!(at > px(180.0), "the thumb moves to the click: {at:?}");
 }
+
+#[gpui::test]
+fn an_open_menu_or_select_closes_when_disabled(cx: &mut TestAppContext) {
+  let disabled = Rc::new(Cell::new(false));
+  let (cx, log, harness) = open(cx, {
+    let disabled = disabled.clone();
+    move |log, _, _| {
+      let (action, option) = (log.clone(), log.clone());
+      div()
+        .flex()
+        .flex_col()
+        .child(
+          Menu::new(
+            "menu",
+            Button::new("menu-trigger", "File").disabled(disabled.get()),
+          )
+          .items([MenuItem::action("Rename", move |_, _| {
+            note(&action, "menu")
+          })]),
+        )
+        .child(
+          Select::new("select")
+            .disabled(disabled.get())
+            .options([SelectOption::new("a", "A")])
+            .on_change(move |_, _, _| note(&option, "select")),
+        )
+        .into_any_element()
+    }
+  });
+
+  for trigger in [
+    ElementId::from("menu-trigger"),
+    (ElementId::from("select"), "trigger").into(),
+  ] {
+    disabled.set(false);
+    cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+    click(cx, trigger.clone());
+    let row = element(cx, 0usize);
+    disabled.set(true);
+    cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+    draw(cx);
+    assert!(!shown(cx, 0usize), "{trigger:?} closed when disabled");
+    click_at(cx, &row);
+  }
+  assert!(logged(&log).is_empty(), "nothing ran: {:?}", logged(&log));
+}
+
+#[gpui::test]
+fn focus_lands_on_a_row_that_can_be_picked_when_its_row_goes(cx: &mut TestAppContext) {
+  let items = Rc::new(Cell::new(4));
+  let (cx, _, harness) = open(cx, {
+    let items = items.clone();
+    move |_, _, _| {
+      let all = [
+        MenuItem::action("A", |_, _| {}),
+        MenuItem::separator(),
+        MenuItem::action("B", |_, _| {}).disabled(true),
+        MenuItem::action("C", |_, _| {}),
+      ];
+      Menu::new("menu", Button::new("trigger", "File"))
+        .items(all.into_iter().take(items.get()))
+        .into_any_element()
+    }
+  });
+
+  keys(cx, "tab enter end");
+  assert!(row_focused(cx, 3));
+  items.set(3);
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  draw(cx);
+  assert!(
+    row_focused(cx, 0),
+    "focus skips the disabled row and the separator"
+  );
+}

@@ -47,15 +47,17 @@ pub(crate) fn surface(
     }])
 }
 
-/// One focus handle per row of the list `id`, kept across frames, so the arrow keys can move
-/// between rows and the list can open on the right one. A row keeps its handle when rows are
-/// added or taken away; if the focused row goes, the last one left takes focus.
+/// One focus handle per row of the list `id`, one row per entry of `enabled`, kept across frames,
+/// so the arrow keys can move between rows and the list can open on the right one. A row keeps
+/// its handle when rows are added or taken away; if the focused row goes, the last row left that
+/// `enabled` allows takes focus.
 pub(crate) fn row_focus(
   id: &ElementId,
-  len: usize,
+  enabled: &[bool],
   window: &mut Window,
   cx: &mut App,
 ) -> Rc<Vec<FocusHandle>> {
+  let len = enabled.len();
   let state = window.use_keyed_state((id.clone(), "rows"), cx, |_, _| {
     Rc::new(Vec::<FocusHandle>::new())
   });
@@ -66,8 +68,8 @@ pub(crate) fn row_focus(
     let lost_focus = old[handles.len().min(old.len())..]
       .iter()
       .any(|handle| handle.is_focused(window));
-    if lost_focus && let Some(last) = handles.last() {
-      last.focus(window, cx);
+    if lost_focus && let Some(last) = enabled.iter().rposition(|enabled| *enabled) {
+      handles[last].focus(window, cx);
     }
     state.update(cx, |state, _| *state = Rc::new(handles));
   }
@@ -112,8 +114,9 @@ pub(crate) fn arrow_keys(
   }
 }
 
-/// Holds `popover` shut while `disabled`: a trigger that was focused when it was disabled keeps
-/// focus, and Enter or Space would open the list from it.
+/// Keeps Enter and Space from opening `popover` while `disabled`: a trigger that was focused when
+/// it was disabled keeps focus. The popover itself must also be held shut, with `open(false)`, to
+/// close a list that was open.
 pub(crate) fn guard(disabled: bool, popover: impl IntoElement) -> gpui::Div {
   div()
     .when(disabled, |this| {

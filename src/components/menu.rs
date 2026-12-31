@@ -116,7 +116,6 @@ impl RenderOnce for Menu {
   fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let id = self.id.clone();
     let items = self.items;
-    let handles = row_focus(&id, items.len(), window, cx);
     let enabled: Vec<bool> = items
       .iter()
       .map(|item| {
@@ -129,11 +128,13 @@ impl RenderOnce for Menu {
         )
       })
       .collect();
+    let handles = row_focus(&id, &enabled, window, cx);
     let first = enabled.iter().position(|enabled| *enabled);
     let scroll = list_scroll(&id, window, cx);
     let disabled = self.trigger.is_disabled();
     let popover = gpui_base::Popover::new(self.id)
       .trigger(self.trigger.pressable())
+      .when(disabled, |this| this.open(false))
       .when_some(first, |this, first| this.track_focus(&handles[first]))
       .on_open_change({
         let scroll = scroll.clone();

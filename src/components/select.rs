@@ -116,8 +116,8 @@ impl RenderOnce for Select {
   fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let palette = *Theme::palette(cx);
     let id = self.id.clone();
-    let handles = row_focus(&self.id, self.options.len(), window, cx);
     let enabled = vec![true; self.options.len()];
+    let handles = row_focus(&self.id, &enabled, window, cx);
     let initial = self
       .options
       .iter()
@@ -148,6 +148,7 @@ impl RenderOnce for Select {
     let scroll = list_scroll(&id, window, cx);
     let popover = gpui_base::Popover::new(self.id)
       .trigger(trigger)
+      .when(self.disabled, |this| this.open(false))
       .when_some(initial, |this, initial| this.track_focus(&handles[initial]))
       .on_open_change({
         let scroll = scroll.clone();
