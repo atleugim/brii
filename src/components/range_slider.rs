@@ -86,16 +86,22 @@ fn key_delta(event: &KeyDownEvent, rtl: bool, step: f32, range: f32) -> Option<f
   }
 }
 
-/// How far a thumb at `now` moves to reach `target`, kept between `lowest` and `highest`. Bounds
-/// the wrong way round, as after a new maximum below the range, or that are not numbers, take no
-/// move.
-fn move_to(target: f32, now: f32, lowest: f32, highest: f32) -> Option<f32> {
+/// How far a thumb at `now` moves to reach `target`, kept between `lowest` and `highest`. The
+/// target is put on the step grid counted from `min` first, so where it lands does not depend on
+/// where the thumb was. Bounds the wrong way round, as after a new maximum below the range, or
+/// that are not numbers, take no move.
+fn move_to(target: f32, now: f32, lowest: f32, highest: f32, min: f32, step: f32) -> Option<f32> {
   let ordered = lowest
     .partial_cmp(&highest)
     .is_some_and(|order| order.is_le());
   if !ordered || !target.is_finite() || !now.is_finite() {
     return None;
   }
+  let target = if step > 0.0 && step.is_finite() && min.is_finite() {
+    min + ((target - min) / step).round() * step
+  } else {
+    target
+  };
   Some(target.clamp(lowest, highest) - now)
 }
 
@@ -182,7 +188,8 @@ impl RenderOnce for RangeSlider {
                   } else {
                     (value.end(), value.start(), state.max_value())
                   };
-                  if let Some(delta) = move_to(target, now, lowest, highest) {
+                  let (min, step) = (state.min_value(), state.step_value());
+                  if let Some(delta) = move_to(target, now, lowest, highest, min, step) {
                     state.step_thumb(start, delta, window, cx);
                   }
                 });
@@ -308,16 +315,21 @@ impl RenderOnce for RangeSlider {
 mod tests {
   use super::move_to;
 
+  /// The move on whole steps from 0.
+  fn whole(target: f32, now: f32, lowest: f32, highest: f32) -> Option<f32> {
+    move_to(target, now, lowest, highest, 0.0, 1.0)
+  }
+
   #[test]
   fn a_thumb_moves_to_a_value_within_its_bounds() {
-    assert_eq!(move_to(30.0, 20.0, 0.0, 80.0), Some(10.0));
+    assert_eq!(whole(30.0, 20.0, 0.0, 80.0), Some(10.0));
     assert_eq!(
-      move_to(95.0, 20.0, 0.0, 80.0),
+      whole(95.0, 20.0, 0.0, 80.0),
       Some(60.0),
       "it stops at the other thumb"
     );
     assert_eq!(
-      move_to(-5.0, 20.0, 0.0, 80.0),
+      whole(-5.0, 20.0, 0.0, 80.0),
       Some(-20.0),
       "and at the minimum"
     );
@@ -326,11 +338,23 @@ mod tests {
   #[test]
   fn bounds_the_wrong_way_round_or_not_numbers_take_no_move() {
     assert_eq!(
-      move_to(45.0, 200.0, 50.0, 40.0),
+      whole(45.0, 200.0, 50.0, 40.0),
       None,
       "a maximum set below the range"
     );
-    assert_eq!(move_to(45.0, 20.0, f32::NAN, 80.0), None);
-    assert_eq!(move_to(f32::NAN, 20.0, 0.0, 80.0), None);
+    assert_eq!(whole(45.0, 20.0, f32::NAN, 80.0), None);
+    assert_eq!(whole(f32::NAN, 20.0, 0.0, 80.0), None);
+  }
+
+  #[test]
+  fn a_target_lands_on_the_same_step_wherever_the_thumb_was() {
+    // Where the thumb ends up: gpui-base adds the move to where it was.
+    let land = |now: f32| now + move_to(0.015, now, 0.0, 80.0, 0.0, 0.01).unwrap();
+    let (from_far, from_near) = (land(20.0), land(0.01));
+    assert!(
+      (from_far - from_near).abs() < 1e-4,
+      "{from_far} and {from_near}"
+    );
+    assert!((from_far - 0.02).abs() < 1e-4, "on the step: {from_far}");
   }
 }
