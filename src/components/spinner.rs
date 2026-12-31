@@ -61,7 +61,6 @@ impl RenderOnce for Spinner {
     };
     div()
       .id(self.id)
-      // Observed by id, as gpui-base's own controls are, so UI tests can find it.
       .test_support()
       .flex_none()
       .role(Role::ProgressIndicator)

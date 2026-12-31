@@ -89,7 +89,6 @@ impl RenderOnce for Banner {
 
     div()
       .id(self.id)
-      // Observed by id, as gpui-base's own controls are, so UI tests can find it.
       .test_support()
       .role(role)
       .when_some(self.title.clone(), |this, title| this.aria_label(title))

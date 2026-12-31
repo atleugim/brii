@@ -14,7 +14,6 @@ use crate::icons::{IconName, IconSize, icon};
 use crate::theme::Theme;
 use crate::tokens::{Radius, Space, TextSize, Tone};
 
-/// How long a toast stays unless told otherwise.
 const DEFAULT_DURATION: Duration = Duration::from_secs(5);
 /// The most toasts shown at once; older ones go first.
 const MAX_SHOWN: usize = 3;
@@ -106,7 +105,7 @@ impl Render for Toasts {
     let items = self.shown.iter().map(|(id, toast)| {
       let id = *id;
       let critical = toast.tone == Tone::Critical;
-      let (ring, hover) = (palette.focus_ring, palette.text.opacity(0.12));
+      let ring = palette.focus_ring;
       let (background, text) = match toast.tone {
         Tone::Neutral => (palette.text, palette.background),
         tone => {
@@ -114,6 +113,7 @@ impl Render for Toasts {
           (colors.fill, colors.on_fill)
         }
       };
+      let hover = text.opacity(0.12);
       div()
         .id(("brii-toast", id))
         .test_support()

@@ -110,8 +110,6 @@ impl gpui::ParentElement for Modal {
   }
 }
 
-/// What the modal keeps between frames: the handle it takes focus with, whether it was open
-/// last frame, and what had focus before it opened.
 struct ModalState {
   focus: FocusHandle,
   was_open: bool,

@@ -93,7 +93,7 @@ impl RenderOnce for ProgressBar {
     let indicator = if !self.indeterminate {
       bar
         .left_0()
-        .w(relative(self.progress.clamp(0.0, 100.0) / 100.0))
+        .w(relative(fraction(self.progress)))
         .into_any_element()
     } else if still {
       bar.left_0().w_full().opacity(0.4).into_any_element()
@@ -119,5 +119,30 @@ impl RenderOnce for ProgressBar {
       .rounded(Radius::Full.px())
       .bg(palette.surface_active)
       .child(indicator)
+  }
+}
+
+/// How much of the bar a percentage fills, from 0 to 1.
+fn fraction(progress: f32) -> f32 {
+  if progress.is_nan() {
+    return 0.0;
+  }
+  progress.clamp(0.0, 100.0) / 100.0
+}
+
+#[cfg(test)]
+mod tests {
+  use super::fraction;
+
+  #[test]
+  fn the_filled_fraction_stays_between_zero_and_one() {
+    assert_eq!(fraction(50.0), 0.5);
+    assert_eq!(fraction(-10.0), 0.0);
+    assert_eq!(fraction(250.0), 1.0);
+    assert_eq!(
+      fraction(f32::NAN),
+      0.0,
+      "a done / total with no total shows empty"
+    );
   }
 }

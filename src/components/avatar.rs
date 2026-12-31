@@ -106,7 +106,6 @@ impl RenderOnce for Avatar {
       );
     div()
       .id(self.id)
-      // Observed by id, as gpui-base's own controls are, so UI tests can find it.
       .test_support()
       .role(Role::Image)
       .aria_label(self.name)

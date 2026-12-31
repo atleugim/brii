@@ -41,7 +41,6 @@ impl Pagination {
     self
   }
 
-  /// How many pages there are.
   pub fn pages(mut self, pages: usize) -> Self {
     self.pages = pages;
     self
@@ -95,7 +94,6 @@ impl RenderOnce for Pagination {
     );
     div()
       .id(self.id)
-      // Observed by id, as gpui-base's own controls are, so UI tests can find it.
       .test_support()
       .role(Role::Navigation)
       .aria_label("Pagination")
