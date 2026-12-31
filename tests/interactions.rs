@@ -4667,3 +4667,49 @@ fn opening_an_open_context_menu_again_still_gives_focus_back_to_the_target(
     "also after two right clicks"
   );
 }
+
+#[gpui::test]
+fn a_context_menu_in_a_popover_keeps_the_popover_open_when_picked(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let pick = log.clone();
+    let actions = (0..6).map(|ix| brii::MenuItem::action(format!("Action {ix}"), |_, _| {}));
+    div()
+      .p(px(40.0))
+      .child(
+        brii::Popover::new("panel", Button::new("open-panel", "Open")).child(
+          brii::ContextMenu::new("file-menu", Button::new("file", "notes.txt")).items(
+            actions.chain(std::iter::once(brii::MenuItem::action(
+              "Last",
+              move |_, _| note(&pick, "last"),
+            ))),
+          ),
+        ),
+      )
+      .into_any_element()
+  });
+
+  click(cx, "open-panel");
+  let file = element(cx, "file");
+  right_click(cx, file.bounds().center());
+  let last = by_role(cx, Role::MenuItem, "Last").expect("an action below the panel");
+  assert!(
+    last.bounds().origin.y > file.bounds().bottom() + px(60.0),
+    "it lies outside the panel"
+  );
+  click_at(cx, &last);
+  assert_eq!(logged(&log), ["last"]);
+  assert!(shown(cx, "file"), "the popover stays open");
+
+  right_click(cx, file.bounds().center());
+  cx.simulate_click(point(px(4.0), px(500.0)), Modifiers::default());
+  draw(cx);
+  assert!(
+    !context_menu_shown_named(cx, "Last"),
+    "a press outside both closes the menu"
+  );
+  assert!(!shown(cx, "file"), "and the popover");
+}
+
+fn context_menu_shown_named(cx: &mut VisualTestContext, label: &str) -> bool {
+  by_role(cx, Role::MenuItem, label).is_some()
+}

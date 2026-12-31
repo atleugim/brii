@@ -247,6 +247,8 @@ struct ContextState {
   before: Option<FocusHandle>,
   /// The target's bounds last frame, to open from the keyboard beside it.
   bounds: Rc<Cell<Bounds<Pixels>>>,
+  /// Held while open, so a popover the menu opened from keeps open on a press in the menu.
+  popup: Option<gpui_base::DeferredPopover>,
 }
 
 /// Actions for what is under the pointer, opened with a right click on `target`, or from the
@@ -297,6 +299,7 @@ impl RenderOnce for ContextMenu {
       at: None,
       before: None,
       bounds: Rc::default(),
+      popup: None,
     });
     let (at, bounds) = {
       let state = state.read(cx);
@@ -312,6 +315,7 @@ impl RenderOnce for ContextMenu {
           // Opened again while open, it moves but still gives focus back to where it first was.
           if state.at.is_none() {
             state.before = before;
+            state.popup = Some(gpui_base::GlobalState::register_deferred_popover(cx));
           }
           state.at = Some(at);
           cx.notify();
@@ -330,6 +334,7 @@ impl RenderOnce for ContextMenu {
         let before = state.update(cx, |state, cx| {
           cx.notify();
           state.at = None;
+          state.popup = None;
           state.before.take()
         });
         if let Some(before) = before {
