@@ -3006,3 +3006,68 @@ fn dismissing_a_toast_over_a_modal_keeps_the_modal_in_charge(cx: &mut TestAppCon
   keys(cx, "escape");
   assert_eq!(logged(&log), ["close"], "Escape still reaches the modal");
 }
+
+#[gpui::test]
+fn closing_a_color_picker_keeps_a_see_through_hex(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::ColorPickerState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let state = kept(&slot, window, cx, |window, cx| {
+        brii::ColorPickerState::new(window, cx).default_value(gpui::red().opacity(0.5))
+      });
+      brii::ColorPicker::new("accent", &state).into_any_element()
+    }
+  });
+  let state = slot.borrow().clone().unwrap();
+
+  click(cx, "trigger");
+  keys(cx, "escape");
+  let hex = cx.update(|_, cx| state.read(cx).hex_input().read(cx).value().to_string());
+  assert_eq!(hex.to_uppercase(), "#FF000080", "the field keeps the alpha");
+}
+
+#[gpui::test]
+fn disabling_an_open_picker_closes_it_for_good(cx: &mut TestAppContext) {
+  let disabled = Rc::new(Cell::new(false));
+  let calendar = Rc::new(RefCell::new(None::<Entity<brii::CalendarState>>));
+  let color = Rc::new(RefCell::new(None::<Entity<brii::ColorPickerState>>));
+  let (cx, _, harness) = open(cx, {
+    let (disabled, calendar, color) = (disabled.clone(), calendar.clone(), color.clone());
+    move |_, window, cx| {
+      let calendar = kept(&calendar, window, cx, brii::CalendarState::new);
+      let color = kept(&color, window, cx, brii::ColorPickerState::new);
+      div()
+        .flex()
+        .gap(px(400.0))
+        .child(brii::DatePicker::new("ship-on", &calendar).disabled(disabled.get()))
+        .child(brii::ColorPicker::new("accent", &color).disabled(disabled.get()))
+        .into_any_element()
+    }
+  });
+  let set = |cx: &mut VisualTestContext, value: bool| {
+    disabled.set(value);
+    cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+    draw(cx);
+  };
+
+  let triggers = cx.update(|window, _| {
+    snapshots(window)
+      .into_iter()
+      .filter(|element| element.path().last() == Some(&ElementId::Name("trigger".into())))
+      .map(|element| element.bounds().center())
+      .collect::<Vec<_>>()
+  });
+  let mut triggers = triggers;
+  // Left to right: the date picker, then the color picker.
+  triggers.sort_by(|a, b| a.x.partial_cmp(&b.x).unwrap());
+  for (at, panel) in triggers.into_iter().zip(["calendar-panel", "color-panel"]) {
+    cx.simulate_click(at, Modifiers::default());
+    draw(cx);
+    assert!(shown(cx, panel));
+    set(cx, true);
+    assert!(!shown(cx, panel));
+    set(cx, false);
+    assert!(!shown(cx, panel), "{panel} stays closed once enabled again");
+  }
+}

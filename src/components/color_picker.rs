@@ -69,6 +69,17 @@ impl ColorPicker {
 }
 
 /// `color` as `#RRGGBB`.
+/// The hex value to edit: `#RRGGBB`, with `AA` after it for a see-through color, so applying the
+/// field unchanged keeps the color as it was.
+fn editable_hex(color: Hsla) -> String {
+  let alpha = (color.to_rgb().a.clamp(0.0, 1.0) * 255.0).round() as u8;
+  if alpha == 255 {
+    hex(color)
+  } else {
+    format!("{}{alpha:02X}", hex(color))
+  }
+}
+
 pub(crate) fn hex(color: Hsla) -> String {
   let rgba = color.to_rgb();
   let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -101,10 +112,17 @@ impl RenderOnce for ColorPicker {
     };
     // A default value reaches the hex field and the sliders here, as gpui-base asks.
     state.update(cx, |state, cx| state.sync_pending_value(window, cx));
+    // Disabling closes the panel for good and drops a color not yet applied.
+    if self.disabled && state.read(cx).is_open() {
+      state.update(cx, |state, cx| {
+        state.clear_preview(window, cx);
+        state.set_open(false, cx);
+      });
+    }
     let (open, value, hex_input) = {
       let picker = state.read(cx);
       (
-        picker.is_open() && !self.disabled,
+        picker.is_open(),
         picker.displayed_color(),
         picker.hex_input().clone(),
       )
@@ -134,7 +152,7 @@ impl RenderOnce for ColorPicker {
             let state = state.read(cx);
             (state.value(), state.hex_input().clone())
           };
-          let text = value.map(hex).unwrap_or_default();
+          let text = value.map(editable_hex).unwrap_or_default();
           field.update(cx, |field, cx| field.set_value(text, window, cx));
         }
       }
@@ -295,13 +313,19 @@ impl RenderOnce for ColorPicker {
 
 #[cfg(test)]
 mod tests {
-  use super::{hex, same_color};
+  use super::{editable_hex, hex, same_color};
 
   #[test]
   fn hex_writes_the_red_green_and_blue_channels() {
     assert_eq!(hex(gpui::rgb(0x3366ff).into()), "#3366FF");
     assert_eq!(hex(gpui::black()), "#000000");
     assert_eq!(hex(gpui::white()), "#FFFFFF");
+  }
+
+  #[test]
+  fn an_editable_hex_keeps_the_alpha_of_a_see_through_color() {
+    assert_eq!(editable_hex(gpui::red()), "#FF0000");
+    assert_eq!(editable_hex(gpui::red().opacity(0.5)), "#FF000080");
   }
 
   #[test]

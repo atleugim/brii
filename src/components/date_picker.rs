@@ -120,13 +120,13 @@ impl RenderOnce for DatePicker {
         _picks: picks,
       }
     });
+    // Disabling closes the calendar for good, so enabling it again does not reopen it.
+    if self.disabled && picker.read(cx).open {
+      picker.update(cx, |picker, _| picker.open = false);
+    }
     let (focus, open, trigger_area) = {
       let picker = picker.read(cx);
-      (
-        picker.focus.clone(),
-        picker.open && !self.disabled,
-        picker.trigger.clone(),
-      )
+      (picker.focus.clone(), picker.open, picker.trigger.clone())
     };
     let set_open = {
       let (picker, calendar, focus) = (picker.clone(), calendar.clone(), focus.clone());
