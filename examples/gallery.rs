@@ -3,16 +3,17 @@
 //! theme it opens with; otherwise it follows the system.
 
 use brii::{
-  Appearance, AppliedFilter, Avatar, AvatarSize, Background, Banner, Border, Button, ButtonGroup,
-  ButtonGroupItem, ButtonVariant, CalendarState, Checkbox, Collapsible, ColorPicker,
+  Appearance, AppliedFilter, Avatar, AvatarSize, Background, Banner, Border, Breadcrumbs, Button,
+  ButtonGroup, ButtonGroupItem, ButtonVariant, CalendarState, Checkbox, Collapsible, ColorPicker,
   ColorPickerState, Combobox, ControlSize, DataColumn, DataTable, DatePicker, DescriptionList,
   DropZone, DroppedFiles, EmptyState, Filters, HeadingLevel, HourCycle, IconName, IndexTable,
-  InlineError, InputState, Link, MediaCard, Menu, MenuItem, Modal, NumberField, OtpState,
-  Pagination, PinInput, Popover, ProgressBar, RadioGroup, RadioOption, Radius, RangeSlider,
-  ResourceItem, ResourceList, Select, SelectOption, Sheet, Skeleton, Slider, SliderState,
-  SortDirection, Space, Spinner, Switch, TabItem, Tabs, Tag, TextArea, TextColor, TextField,
-  TextareaState, Theme, Thumbnail, TimeField, TimeFieldState, Toast, Tone, Tooltip, VideoThumbnail,
-  badge, divider, frame, heading, hstack, kbd, paragraph, stack, text,
+  InlineError, InputState, Link, MediaCard, Menu, MenuItem, Modal, NavigationItem, NavigationList,
+  NavigationSection, NumberField, OtpState, Pagination, PinInput, Popover, ProgressBar, RadioGroup,
+  RadioOption, Radius, RangeSlider, ResourceItem, ResourceList, Select, SelectOption, Sheet,
+  Skeleton, Slider, SliderState, SortDirection, Space, Spinner, Stepper, Switch, TabItem, Tabs,
+  Tag, TextArea, TextColor, TextField, TextareaState, Theme, Thumbnail, TimeField, TimeFieldState,
+  Toast, Tone, Tooltip, Tree, TreeItem, TreeState, VideoThumbnail, badge, divider, frame, heading,
+  hstack, kbd, paragraph, stack, text,
 };
 use gpui::{
   App, Bounds, Context, Entity, IntoElement, Render, SharedString, Window, WindowBounds,
@@ -51,6 +52,9 @@ struct Gallery {
   shipping: SharedString,
   tab: SharedString,
   page: usize,
+  place: SharedString,
+  step: usize,
+  files: Entity<TreeState>,
   deleting: bool,
   details_open: bool,
 }
@@ -113,6 +117,21 @@ impl Gallery {
       shipping: "standard".into(),
       tab: "all".into(),
       page: 1,
+      place: "orders".into(),
+      step: 2,
+      files: cx.new(|cx| {
+        TreeState::new(cx).items([
+          TreeItem::new("src", "src").expanded(true).children([
+            TreeItem::new("src/components", "components").children([
+              TreeItem::new("src/components/button.rs", "button.rs"),
+              TreeItem::new("src/components/tree.rs", "tree.rs"),
+            ]),
+            TreeItem::new("src/lib.rs", "lib.rs"),
+          ]),
+          TreeItem::new("Cargo.toml", "Cargo.toml"),
+          TreeItem::new("README.md", "README.md"),
+        ])
+      }),
       deleting: false,
       details_open: false,
     }
@@ -386,6 +405,75 @@ impl Render for Gallery {
                   })),
               ),
           ))
+          .child(section("Navigation", {
+            let gallery = cx.entity();
+            let crumb = |label: &'static str| {
+              let gallery = gallery.clone();
+              move |_: &mut Window, cx: &mut App| {
+                gallery.update(cx, |this, cx| {
+                  this.last_action = format!("Went up to {label}").into();
+                  cx.notify();
+                })
+              }
+            };
+            stack()
+              .gap(Space::Large100)
+              .child(
+                Breadcrumbs::new("path")
+                  .link("Products", crumb("Products"))
+                  .link("Shoes", crumb("Shoes"))
+                  .current("Trail runner"),
+              )
+              .child(
+                Stepper::new("checkout")
+                  .steps(["Cart", "Shipping", "Payment", "Review"])
+                  .current(self.step)
+                  .on_select({
+                    let gallery = gallery.clone();
+                    move |step, _, cx| {
+                      gallery.update(cx, |this, cx| {
+                        this.step = step;
+                        cx.notify();
+                      })
+                    }
+                  }),
+              )
+              .child(
+                hstack()
+                  .gap(Space::Large100)
+                  .items_start()
+                  .child(
+                    div().w(px(220.0)).child(
+                      NavigationList::new("main")
+                        .section(
+                          NavigationSection::new().items([
+                            NavigationItem::new("home", "Home").icon(IconName::Inbox),
+                            NavigationItem::new("orders", "Orders")
+                              .icon(IconName::Upload)
+                              .badge("12")
+                              .children([
+                                NavigationItem::new("drafts", "Drafts"),
+                                NavigationItem::new("abandoned", "Abandoned checkouts"),
+                              ]),
+                            NavigationItem::new("calendar", "Calendar").icon(IconName::Calendar),
+                            NavigationItem::new("reports", "Reports")
+                              .icon(IconName::Search)
+                              .disabled(true),
+                          ]),
+                        )
+                        .section(NavigationSection::new().title("Sales channels").items([
+                          NavigationItem::new("store", "Online store").icon(IconName::ExternalLink),
+                        ]))
+                        .selected(self.place.clone())
+                        .on_select(cx.listener(|this, value: &SharedString, _, cx| {
+                          this.place = value.clone();
+                          cx.notify();
+                        })),
+                    ),
+                  )
+                  .child(Tree::new(&self.files).w(px(240.0)).h(px(200.0))),
+              )
+          }))
           .child(section("Data", {
             let mut orders = vec![
               ("#1001", "Ada Lovelace", 42.0_f64),
