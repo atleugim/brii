@@ -248,7 +248,7 @@ impl RenderOnce for ResourceList {
       .children(self.actions);
 
     let rows = self.items.into_iter().enumerate().map(|(ix, item)| {
-      let is_picked = picked.contains(&ix);
+      let is_picked = picked.contains(ix);
       let name = item.name.clone();
       div()
         .id(("item", ix))
@@ -286,7 +286,10 @@ impl RenderOnce for ResourceList {
       })
     });
 
+    // The list's id is on its outer box, so every text and box inside, the header's too, is told
+    // apart from another list's.
     div()
+      .id(self.id)
       .w_full()
       .overflow_hidden()
       .rounded(Radius::Large.px())
@@ -305,7 +308,7 @@ impl RenderOnce for ResourceList {
       .child(header)
       .child(
         div()
-          .id(self.id)
+          .id("list")
           .test_support()
           .role(Role::List)
           .aria_label(SharedString::from(self.names.many.to_string()))

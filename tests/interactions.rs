@@ -3529,10 +3529,9 @@ fn an_index_table_picks_rows_one_at_a_time_or_all_together(cx: &mut TestAppConte
   let (cx, log) = open_orders(cx, picked.clone());
 
   assert!(
-    !text_shown(cx, "0 selected"),
+    by_role(cx, Role::Button, "Archive").is_none(),
     "no bar while nothing is picked"
   );
-  assert!(by_role(cx, Role::Button, "Archive").is_none());
   let row = by_role(cx, Role::CheckBox, "Select #1002").expect("a box per row, named for it");
   click_at(cx, &row);
   assert_eq!(logged(&log), ["[1]"]);
@@ -3679,4 +3678,51 @@ fn filters_with_none_in_use_offer_nothing_to_clear(cx: &mut TestAppContext) {
   });
 
   assert!(by_role(cx, Role::Button, "Clear all").is_none());
+}
+
+#[gpui::test]
+fn two_lists_and_two_tables_side_by_side_each_reach_assistive_technology(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    let list = |id: &'static str, name: &'static str| {
+      brii::ResourceList::new(id)
+        .resource_name("customer", "customers")
+        .items([brii::ResourceItem::new(name)])
+        .selected([0])
+        .on_select(|_, _, _| {})
+    };
+    let table = |id: &'static str, order: &'static str| {
+      brii::IndexTable::new(id)
+        .resource_name("order", "orders")
+        .columns([brii::DataColumn::new("Order")])
+        .rows([[order]])
+        .selected([0])
+        .on_select(|_, _, _| {})
+    };
+    div()
+      .flex()
+      .flex_col()
+      .child(list("first", "Mae Jemison"))
+      .child(list("second", "Ellen Ochoa"))
+      .child(brii::ResourceList::new("empty-a").resource_name("customer", "customers"))
+      .child(brii::ResourceList::new("empty-b").resource_name("customer", "customers"))
+      .child(table("orders-a", "#1001"))
+      .child(table("orders-b", "#1002"))
+      .into_any_element()
+  });
+
+  // Each has its own nodes: a repeated one would stop the draw.
+  assert!(text_shown(cx, "1 selected"));
+  assert!(text_shown(cx, "No customers found"));
+  let boxes = cx.update(|window, _| {
+    snapshots(window)
+      .into_iter()
+      .filter(|node| {
+        node.role() == Some(Role::CheckBox)
+          && node
+            .label()
+            .is_some_and(|label| label.starts_with("Select all"))
+      })
+      .count()
+  });
+  assert_eq!(boxes, 4, "a box for all rows in each list and table");
 }

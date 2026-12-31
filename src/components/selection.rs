@@ -28,7 +28,6 @@ impl Names {
     }
   }
 
-  /// "1 order", "3 orders".
   pub(crate) fn count(&self, count: usize) -> String {
     let name = if count == 1 { &self.one } else { &self.many };
     format!("{count} {name}")
@@ -62,14 +61,17 @@ impl Selection {
     self.bulk_actions.extend(actions);
   }
 
-  /// The picked items among `total`, leaving out any past the end.
-  pub(crate) fn picked(&self, total: usize) -> Vec<usize> {
-    self
-      .selected
-      .iter()
-      .copied()
-      .filter(|ix| *ix < total)
-      .collect()
+  /// The picked items among `total`, in order, leaving out any past the end: one copy for all
+  /// the rows to share.
+  pub(crate) fn picked(&self, total: usize) -> Picked {
+    Picked(
+      self
+        .selected
+        .iter()
+        .copied()
+        .filter(|ix| *ix < total)
+        .collect(),
+    )
   }
 
   pub(crate) fn take_bulk_actions(&mut self) -> Vec<AnyElement> {
@@ -78,6 +80,24 @@ impl Selection {
 
   pub(crate) fn handler(&self) -> Option<SelectHandler> {
     self.on_select.clone()
+  }
+}
+
+/// The items picked, in order, shared by every row.
+#[derive(Clone)]
+pub(crate) struct Picked(Rc<[usize]>);
+
+impl Picked {
+  pub(crate) fn contains(&self, ix: usize) -> bool {
+    self.0.binary_search(&ix).is_ok()
+  }
+
+  pub(crate) fn len(&self) -> usize {
+    self.0.len()
+  }
+
+  pub(crate) fn is_empty(&self) -> bool {
+    self.0.is_empty()
   }
 }
 
@@ -94,7 +114,7 @@ pub(crate) fn toggled(picked: &[usize], ix: usize, on: bool) -> Vec<usize> {
 /// The box that picks every item: checked when all are, a dash when some are. A press with some
 /// or none picked picks them all; with all picked it clears them.
 pub(crate) fn select_all(
-  picked: &[usize],
+  picked: &Picked,
   total: usize,
   names: &Names,
   on_select: SelectHandler,
@@ -119,14 +139,14 @@ pub(crate) fn select_all(
 pub(crate) fn select_one(
   ix: usize,
   name: &str,
-  picked: &[usize],
+  picked: &Picked,
   on_select: SelectHandler,
 ) -> Checkbox {
-  let picked = picked.to_vec();
+  let picked = picked.clone();
   Checkbox::new(("select", ix))
     .accessibility_label(format!("Select {name}"))
-    .checked(picked.contains(&ix))
-    .on_change(move |on, window, cx| on_select(&toggled(&picked, ix, *on), window, cx))
+    .checked(picked.contains(ix))
+    .on_change(move |on, window, cx| on_select(&toggled(&picked.0, ix, *on), window, cx))
 }
 
 /// "3 selected" and the actions on them, in a row.

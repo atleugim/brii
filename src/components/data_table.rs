@@ -218,9 +218,8 @@ impl RenderOnce for DataTable {
       )))
     });
     let rows = self.rows.into_iter().enumerate().map(|(row_ix, row)| {
-      let is_picked = picked.contains(&row_ix);
+      let is_picked = picked.contains(row_ix);
       let pick = on_select.clone().map(|on_select| {
-        // A row is named by its first value, as the people reading it would call it.
         let name = row
           .first()
           .map_or_else(|| format!("row {}", row_ix + 1), |value| value.to_string());
@@ -251,17 +250,6 @@ impl RenderOnce for DataTable {
       .bg(palette.surface)
       .text_size(TextSize::Base.px())
       .text_color(palette.text)
-      .when(!picked.is_empty(), |this| {
-        this.child(
-          div()
-            .px(Space::Base.px())
-            .py(Space::Small200.px())
-            .border_b_1()
-            .border_color(palette.border)
-            .bg(palette.surface_sunken)
-            .child(selection::summary(picked.len(), bulk_actions, cx)),
-        )
-      })
       .child(
         Table::new(self.id)
           .when_some(self.label, |this, label| this.accessibility_label(label))
@@ -269,6 +257,18 @@ impl RenderOnce for DataTable {
           .column_count(self.columns.len() + offset)
           .flex()
           .flex_col()
+          // Inside the table, so its texts take the table's id and two tables keep theirs apart.
+          .when(!picked.is_empty(), |this| {
+            this.child(
+              div()
+                .px(Space::Base.px())
+                .py(Space::Small200.px())
+                .border_b_1()
+                .border_color(palette.border)
+                .bg(palette.surface_sunken)
+                .child(selection::summary(picked.len(), bulk_actions, cx)),
+            )
+          })
           .child(
             TableHeader::new("header").child(
               TableRow::new("headings", 1)
