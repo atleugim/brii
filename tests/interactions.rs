@@ -1,7 +1,7 @@
 //! The controls answer the pointer and the keyboard as they should, and tell assistive technology
 //! what they are, in GPUI's test window.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -214,10 +214,11 @@ fn disabled_controls_ignore_the_pointer(cx: &mut TestAppContext) {
   click(cx, "switch");
   click(cx, "link");
   click(cx, "menu-trigger");
+  assert!(!shown(cx, 0usize), "the menu did not open");
   click(cx, (ElementId::from("select"), "trigger"));
 
   assert!(logged(&log).is_empty(), "nothing ran: {:?}", logged(&log));
-  assert!(!shown(cx, 0usize), "neither the menu nor the select opened");
+  assert!(!shown(cx, 0usize), "the select did not open");
 }
 
 #[gpui::test]
@@ -456,6 +457,9 @@ fn a_button_shows_its_tooltip_while_the_pointer_rests_on_it(cx: &mut TestAppCont
   draw(cx);
 
   assert!(shown(cx, "brii-tooltip"), "the tooltip shows");
+  // Its text and shortcut reach assistive technology without clashing.
+  cx.simulate_accessibility_activation();
+  draw(cx);
 }
 
 #[gpui::test]
@@ -669,4 +673,180 @@ fn a_select_tells_assistive_technology_what_is_picked(cx: &mut TestAppContext) {
   let theme = by_role(cx, Role::ComboBox, "Choose a theme")
     .expect("without a label, the placeholder names the select");
   assert_eq!(theme.value(), Some("Choose a theme"));
+}
+
+#[gpui::test]
+fn a_link_with_an_action_runs_it_instead_of_opening_its_url(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    Link::new("link", "Docs")
+      .href("https://example.com")
+      .on_click(move |_, _, _| note(&log, "link"))
+      .into_any_element()
+  });
+
+  click(cx, "link");
+  assert_eq!(logged(&log), ["link"]);
+  assert_eq!(cx.opened_url(), None, "the browser stays closed");
+}
+
+#[gpui::test]
+fn a_menu_or_select_disabled_while_focused_ignores_the_keyboard(cx: &mut TestAppContext) {
+  let disabled = Rc::new(Cell::new(false));
+  let (cx, _, harness) = open(cx, {
+    let disabled = disabled.clone();
+    move |_, _, _| {
+      div()
+        .flex()
+        .flex_col()
+        .child(
+          Menu::new(
+            "menu",
+            Button::new("menu-trigger", "File").disabled(disabled.get()),
+          )
+          .items([MenuItem::action("Rename", |_, _| {})]),
+        )
+        .child(
+          Select::new("select")
+            .disabled(disabled.get())
+            .options([SelectOption::new("a", "A")]),
+        )
+        .into_any_element()
+    }
+  });
+
+  for (tabs, trigger) in [
+    ("tab", ElementId::from("menu-trigger")),
+    ("tab tab", (ElementId::from("select"), "trigger").into()),
+  ] {
+    disabled.set(false);
+    cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+    keys(cx, tabs);
+    assert_eq!(
+      element(cx, trigger.clone()).focused(),
+      Some(true),
+      "{trigger:?} has focus"
+    );
+    disabled.set(true);
+    cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+    draw(cx);
+    press(cx, "enter");
+    assert!(!shown(cx, 0usize), "Enter left {trigger:?} closed");
+    press(cx, "space");
+    assert!(!shown(cx, 0usize), "Space left {trigger:?} closed");
+    cx.update(|window, cx| window.blur(cx));
+  }
+}
+
+#[gpui::test]
+fn the_arrow_keys_still_work_when_options_are_added_to_an_open_select(cx: &mut TestAppContext) {
+  let options = Rc::new(RefCell::new(vec![("a", "A"), ("b", "B")]));
+  let (cx, _, harness) = open(cx, {
+    let options = options.clone();
+    move |_, _, _| {
+      Select::new("select")
+        .options(
+          options
+            .borrow()
+            .iter()
+            .map(|(value, label)| SelectOption::new(*value, *label)),
+        )
+        .into_any_element()
+    }
+  });
+
+  keys(cx, "tab enter");
+  keys(cx, "down");
+  assert!(row_focused(cx, 1));
+  options.borrow_mut().push(("c", "C"));
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  draw(cx);
+  assert!(row_focused(cx, 1), "the focused option keeps focus");
+  keys(cx, "down");
+  assert!(row_focused(cx, 2), "Down reaches the new option");
+  keys(cx, "escape");
+  assert!(!shown(cx, 0usize), "Escape still closes the list");
+}
+
+#[gpui::test]
+fn a_long_menu_scrolls_to_the_row_the_keyboard_reaches(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    Menu::new("menu", Button::new("trigger", "File"))
+      .items((0..30).map(|index| MenuItem::action(format!("Action {index}"), |_, _| {})))
+      .into_any_element()
+  });
+
+  keys(cx, "tab enter end");
+  draw(cx);
+  assert!(row_focused(cx, 29));
+  assert!(element(cx, 29usize).visible(), "the last row is in view");
+}
+
+#[gpui::test]
+fn a_select_opens_scrolled_to_the_picked_option(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    Select::new("select")
+      .options((0..30).map(|index| SelectOption::new(index.to_string(), format!("Option {index}"))))
+      .value(Some("29"))
+      .into_any_element()
+  });
+
+  keys(cx, "tab enter");
+  draw(cx);
+  assert!(row_focused(cx, 29));
+  assert!(
+    element(cx, 29usize).visible(),
+    "the picked option is in view"
+  );
+}
+
+#[gpui::test]
+fn a_slider_fills_from_the_right_in_a_right_to_left_layout(cx: &mut TestAppContext) {
+  let volume = Rc::new(RefCell::new(None::<Entity<SliderState>>));
+  let (cx, _, _) = open(cx, {
+    let volume = volume.clone();
+    move |_, _, cx| {
+      let state = volume
+        .borrow_mut()
+        .get_or_insert_with(|| {
+          cx.new(|_| {
+            SliderState::new()
+              .min(0.0)
+              .max(100.0)
+              .step(1.0)
+              .default_value(40.0)
+          })
+        })
+        .clone();
+      div()
+        .w(px(200.0))
+        .child(Slider::new(&state).label("Volume"))
+        .into_any_element()
+    }
+  });
+  cx.update(|_, cx| gpui_base::LayoutDirection::Rtl.set_global(cx));
+  draw(cx);
+  let thumb = |cx: &mut VisualTestContext| {
+    draw(cx);
+    cx.update(|window, _| {
+      snapshots(window)
+        .into_iter()
+        .find(|element| element.path().last() == Some(&ElementId::from(("slider-thumb", 0u32))))
+        .expect("the thumb is drawn")
+        .bounds()
+        .center()
+        .x
+    })
+  };
+
+  assert_eq!(thumb(cx), px(120.0), "40% from the right edge");
+  cx.simulate_click(point(px(190.0), px(32.0)), Modifiers::default());
+  draw(cx);
+  let value = cx.update(|_, cx| volume.borrow().as_ref().unwrap().read(cx).value().end());
+  assert!(
+    value < 10.0,
+    "a click near the right edge is near the minimum: {value}"
+  );
+  let at = thumb(cx);
+  assert!(at > px(180.0), "the thumb moves to the click: {at:?}");
 }
