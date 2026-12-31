@@ -17,6 +17,7 @@ use crate::tokens::{Radius, Space, TextSize};
 type SelectHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
 
 const ROW_HEIGHT: f32 = 32.0;
+const NESTED_INDENT: f32 = 16.0;
 
 /// One place in a [`NavigationList`]: the value the app keeps and the label the person reads.
 #[derive(Debug, Clone)]
@@ -57,14 +58,16 @@ impl NavigationItem {
     self
   }
 
-  /// Places under this one, shown indented while this place or one of them is selected.
+  /// Places under this one, shown indented while this place or one at any depth under it is
+  /// selected.
   pub fn children(mut self, children: impl IntoIterator<Item = NavigationItem>) -> Self {
     self.children = children.into_iter().collect();
     self
   }
 
+  /// Whether `value` is this place or one at any depth under it.
   fn holds(&self, value: &SharedString) -> bool {
-    self.children.iter().any(|child| &child.value == value)
+    &self.value == value || self.children.iter().any(|child| child.holds(value))
   }
 }
 
@@ -154,14 +157,28 @@ impl NavigationList {
   }
 }
 
-/// What every row of one list shares.
 struct Rows {
   selected: Option<SharedString>,
   on_select: Option<SelectHandler>,
 }
 
 impl Rows {
-  fn row(&self, item: &NavigationItem, nested: bool, cx: &App) -> AnyElement {
+  /// The row of `item` at `depth`, then the rows under it while it holds the selected place.
+  fn rows(&self, item: &NavigationItem, depth: usize, out: &mut Vec<AnyElement>, cx: &App) {
+    out.push(self.row(item, depth, cx));
+    if self
+      .selected
+      .as_ref()
+      .is_some_and(|value| item.holds(value))
+    {
+      for child in &item.children {
+        self.rows(child, depth + 1, out, cx);
+      }
+    }
+  }
+
+  fn row(&self, item: &NavigationItem, depth: usize, cx: &App) -> AnyElement {
+    let nested = depth > 0;
     let palette = *Theme::palette(cx);
     let selected = self.selected.as_ref() == Some(&item.value);
     let (ring, hover) = (palette.focus_ring, palette.surface_hover);
@@ -181,7 +198,10 @@ impl Rows {
       .pr(Space::Small200.px())
       // A nested row starts where its parent's label does.
       .pl(if nested {
-        Space::Small200.px() + IconSize::Base.px() + Space::Small300.px()
+        Space::Small200.px()
+          + IconSize::Base.px()
+          + Space::Small300.px()
+          + px(NESTED_INDENT * (depth - 1) as f32)
       } else {
         Space::Small200.px()
       })
@@ -263,18 +283,11 @@ impl RenderOnce for NavigationList {
             .child(readable_heading("title", title)),
         );
       }
+      let mut drawn = Vec::new();
       for item in &section.items {
-        column = column.child(rows.row(item, false, cx));
-        let open = rows
-          .selected
-          .as_ref()
-          .is_some_and(|value| &item.value == value || item.holds(value));
-        if open {
-          for child in &item.children {
-            column = column.child(rows.row(child, true, cx));
-          }
-        }
+        rows.rows(item, 0, &mut drawn, cx);
       }
+      column = column.children(drawn);
       column
     });
 

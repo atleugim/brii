@@ -16,6 +16,7 @@ use crate::tokens::{Radius, Space, TextSize};
 type SelectHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 const MARK: f32 = 24.0;
+const LABEL_WIDTH: f32 = 128.0;
 
 /// A step's place against the current one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,8 +103,8 @@ impl RenderOnce for Stepper {
       .role(Role::List)
       .aria_label(self.label)
       .flex()
-      .items_center()
-      .gap(Space::Small300.px());
+      .items_start()
+      .gap(Space::Small400.px());
 
     for (ix, label) in self.steps.into_iter().enumerate() {
       let status = match ix.cmp(&current) {
@@ -112,11 +113,12 @@ impl RenderOnce for Stepper {
         std::cmp::Ordering::Greater => Status::Ahead,
       };
       if ix > 0 {
-        // The line before a step is filled once the person has reached it.
         row = row.child(
           div()
             .flex_1()
-            .min_w(px(16.0))
+            .min_w(px(8.0))
+            // Level with the middle of the marks.
+            .mt(Space::Small400.px() + px(MARK / 2.0 - 1.0))
             .h(px(2.0))
             .rounded(Radius::Full.px())
             .bg(if status == Status::Ahead {
@@ -153,14 +155,16 @@ impl RenderOnce for Stepper {
             .text_color(palette.text_secondary)
             .child(SharedString::from((ix + 1).to_string())),
         });
+      // The label under the mark wraps when room is short, so a narrow stepper stays readable.
       let face = div()
         .flex()
+        .flex_col()
+        .min_w_0()
         .items_center()
-        .gap(Space::Small200.px())
+        .gap(Space::Small400.px())
         .child(mark)
         .child(
           div()
-            .text_size(TextSize::Base.px())
             .font_weight(if status == Status::Current {
               FontWeight::SEMIBOLD
             } else {
@@ -171,7 +175,10 @@ impl RenderOnce for Stepper {
             } else {
               palette.text
             })
-            .whitespace_nowrap()
+            .max_w(px(LABEL_WIDTH))
+            .text_center()
+            .text_size(TextSize::Small.px())
+            .line_height(TextSize::Small.line_height())
             .child(label.clone()),
         );
 
@@ -183,16 +190,19 @@ impl RenderOnce for Stepper {
         .role(Role::ListItem)
         .aria_position_in_set(ix + 1)
         .aria_size_of_set(total)
-        .flex_none();
+        .flex()
+        .min_w_0();
       let step = match self.on_select.clone().filter(|_| status == Status::Done) {
         Some(on_select) => {
           let (ring, hover) = (palette.focus_ring, palette.surface_hover);
           step.child(
             gpui_base::Button::new("go")
+              .flex()
+              .min_w_0()
               .accessibility_label(label)
               .aria_description(description)
               .on_click(move |_, window, cx| on_select(ix, window, cx))
-              .px(Space::Small200.px())
+              .px(Space::Small500.px())
               .py(Space::Small400.px())
               .rounded(Radius::Base.px())
               .cursor_pointer()
@@ -204,7 +214,8 @@ impl RenderOnce for Stepper {
         None => step
           .aria_label(label)
           .aria_description(description)
-          .px(Space::Small200.px())
+          .px(Space::Small500.px())
+          .py(Space::Small400.px())
           .child(face),
       };
       row = row.child(step);

@@ -471,7 +471,12 @@ impl Render for Gallery {
                         })),
                     ),
                   )
-                  .child(Tree::new(&self.files).w(px(240.0)).h(px(200.0))),
+                  .child(
+                    Tree::new(&self.files)
+                      .label("Files")
+                      .w(px(240.0))
+                      .h(px(200.0)),
+                  ),
               )
           }))
           .child(section("Data", {
