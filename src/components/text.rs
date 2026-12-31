@@ -96,20 +96,26 @@ pub(crate) fn call_site_id(content: &SharedString) -> ElementId {
     content.as_ref(),
   )
     .hash(&mut hasher);
-  ElementId::NamedInteger("brii-text".into(), hasher.finish())
+  ElementId::NamedInteger(CALL_SITE.into(), hasher.finish())
 }
+
+const CALL_SITE: &str = "brii-text";
 
 thread_local! {
   /// Per window, how many times each id path was taken during the draw under way.
   static TAKEN: RefCell<HashMap<gpui::WindowId, HashMap<u64, u32>>> = RefCell::default();
 }
 
-/// `id`, or `id` with the number of times it was already taken at this place in the tree during
-/// this draw. GPUI names an accessibility node by its id path, and drops or, in debug builds,
-/// panics on a second node of the same name; numbering repeats in drawing order keeps every
-/// copy, and keeps each one's name from one draw to the next. The count is cleared once the draw
-/// is over, as deferred work runs only after it.
+/// `id`, or, for an id [`call_site_id`] made, `id` with the number of times it was already taken
+/// at this place in the tree during this draw. GPUI names an accessibility node by its id path,
+/// and drops or, in debug builds, panics on a second node of the same name; numbering repeats in
+/// drawing order keeps every copy. The count is cleared once the draw is over, as deferred work
+/// runs only after it. An id the app gave is kept as it is: the app made it unique, and a render
+/// GPUI throws away, as a list does to measure its items, would otherwise move it along.
 pub(crate) fn unique_id(id: ElementId, window: &mut Window, cx: &mut App) -> ElementId {
+  if !matches!(&id, ElementId::NamedInteger(name, _) if name == CALL_SITE) {
+    return id;
+  }
   let path = window.with_global_id(id.clone(), |global_id, _| {
     let mut hasher = std::hash::DefaultHasher::new();
     global_id.hash(&mut hasher);
@@ -324,5 +330,40 @@ impl RenderOnce for Heading {
       .role(Role::Heading)
       .aria_label(self.content.clone())
       .child(self.content)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use gpui::{ElementId, Empty, SharedString, TestAppContext};
+
+  use super::{call_site_id, unique_id};
+
+  #[gpui::test]
+  fn only_ids_made_from_the_call_site_are_numbered(cx: &mut TestAppContext) {
+    let window = cx.add_window(|_, _| Empty);
+    let ids = window
+      .update(cx, |_, window, cx| {
+        let made = call_site_id(&SharedString::from("Status"));
+        let given = ElementId::from("status");
+        [
+          unique_id(made.clone(), window, cx),
+          unique_id(made.clone(), window, cx),
+          unique_id(given.clone(), window, cx),
+          unique_id(given.clone(), window, cx),
+        ]
+      })
+      .expect("the window is open");
+
+    assert_ne!(
+      ids[0], ids[1],
+      "a repeated text made at one place gets a number"
+    );
+    assert_eq!(ids[2], ElementId::from("status"));
+    assert_eq!(
+      ids[3],
+      ElementId::from("status"),
+      "an id the app gave is kept"
+    );
   }
 }

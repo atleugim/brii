@@ -1,8 +1,11 @@
 //! Tooltip: a short hint that shows while the pointer rests on something.
 
-use gpui::{AnyView, App, Context, IntoElement, Render, SharedString, Window, div, prelude::*};
+use gpui::{
+  AnyView, App, Context, IntoElement, Render, Role, SharedString, Window, div, prelude::*,
+};
 use gpui_base::TestSupportExt as _;
 
+use crate::components::text::readable_once;
 use crate::theme::Theme;
 use crate::tokens::{Radius, Space, TextSize};
 
@@ -72,10 +75,13 @@ impl Render for TooltipView {
           .text_color(palette.background)
           .text_size(TextSize::Small.px())
           .line_height(TextSize::Small.line_height())
-          .child(tooltip.text.clone())
+          .child(readable_once("text", tooltip.text.clone()))
           .when(!tooltip.shortcut.is_empty(), |this| {
             this.child(
               div()
+                .id("shortcut")
+                .role(Role::Label)
+                .aria_label(tooltip.shortcut.join(" "))
                 .text_color(palette.background.opacity(0.65))
                 .child(SharedString::from(tooltip.shortcut.join(""))),
             )

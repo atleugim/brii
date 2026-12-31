@@ -3,14 +3,16 @@
 use std::rc::Rc;
 
 use gpui::{
-  App, ClickEvent, ElementId, IntoElement, RenderOnce, SharedString, Window, div, prelude::*,
+  App, ClickEvent, ElementId, IntoElement, RenderOnce, SharedString, Window, div, prelude::*, px,
 };
 use gpui_base::TestSupportExt as _;
 
-use crate::components::checkbox::focus_visible;
-use crate::components::focus::{DISABLED_OPACITY, focus_ring};
+use crate::components::focus::{DISABLED_OPACITY, RING_WIDTH};
 use crate::theme::Theme;
 use crate::tokens::{Radius, TextSize, Tone};
+
+/// The room between a link's text and its focus ring.
+const RING_GAP: f32 = 2.0;
 
 type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
@@ -73,32 +75,22 @@ impl Link {
 }
 
 impl RenderOnce for Link {
-  fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+  fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
     let palette = *Theme::palette(cx);
     let color = match self.tone {
       Some(tone) => palette.tone(tone).text,
       None => palette.text_link,
     };
-    let focus_handle = window
-      .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
-      .read(cx)
-      .clone();
-    let focused = focus_visible(&focus_handle, window);
-
     let id = self.id.clone();
     // Observed by id, as gpui-base's own buttons are, so UI tests can find it.
     div().id(id).test_support().child(
       gpui_base::Link::new(self.id)
         .accessibility_label(self.label.clone())
-        .when(!self.disabled, |this| this.track_focus(&focus_handle))
         .disabled(self.disabled)
-        .when_some(self.href, |this, href| {
-          this
-            .href(href)
-            .open_with(|href, _, _, cx| cx.open_url(href))
-        })
-        .when_some(self.on_click, |this, on_click| {
-          this.on_activate(move |event, window, cx| on_click(event, window, cx))
+        .when_some(self.href, |this, href| this.href(href))
+        .map(|this| match self.on_click {
+          Some(on_click) => this.on_activate(move |event, window, cx| on_click(event, window, cx)),
+          None => this.open_with(|href, _, _, cx| cx.open_url(href)),
         })
         .text_size(self.size.px())
         .line_height(self.size.line_height())
@@ -106,9 +98,13 @@ impl RenderOnce for Link {
         .rounded(Radius::Small.px())
         .cursor_pointer()
         .hover(|style| style.underline())
-        .when(focused, |this| {
-          this.shadow(vec![focus_ring(palette.focus_ring)])
-        })
+        // A border, not the shadow other controls use: GPUI fills a shadow in under the element,
+        // and a link has no background to cover it. The margin keeps the text where it was.
+        .p(px(RING_GAP))
+        .border(px(RING_WIDTH))
+        .border_color(gpui::transparent_black())
+        .m(px(-RING_WIDTH - RING_GAP))
+        .focus_visible(move |style| style.border_color(palette.focus_ring))
         .styles(|styles| styles.disabled(|style| style.opacity(DISABLED_OPACITY).cursor_default()))
         .child(div().child(self.label)),
     )
