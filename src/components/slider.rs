@@ -187,8 +187,11 @@ fn precision(value: f32, step: f32, min: f32) -> usize {
   if !(step.is_finite() && step > 0.0) {
     return 2;
   }
-  let steps = (value - min) / step;
-  if (steps - steps.round()).abs() < 1e-3 {
+  // Snapping adds float error that grows with the value, so the grid value is rebuilt and the
+  // two compared within a few units of f32 precision at that size.
+  let grid = min + ((value - min) / step).round() * step;
+  let tolerance = 8.0 * f32::EPSILON * value.abs().max(grid.abs()).max(1.0);
+  if (value - grid).abs() <= tolerance {
     decimals(step).max(decimals(min)).min(MAX)
   } else {
     decimals(value).min(MAX)

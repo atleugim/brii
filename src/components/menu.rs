@@ -17,6 +17,7 @@ type ActionHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 /// One entry of a [`Menu`].
 pub enum MenuItem {
   Action {
+    id: Option<SharedString>,
     label: SharedString,
     icon: Option<IconName>,
     tone: Tone,
@@ -34,6 +35,7 @@ impl MenuItem {
     on_select: impl Fn(&mut Window, &mut App) + 'static,
   ) -> Self {
     Self::Action {
+      id: None,
       label: label.into(),
       icon: None,
       tone: Tone::Neutral,
@@ -41,6 +43,16 @@ impl MenuItem {
       disabled: false,
       on_select: Rc::new(on_select),
     }
+  }
+
+  /// What tells this action apart from the others while the menu is open, so focus stays on it
+  /// when actions before it come and go. Without one an action is known by its label: give one
+  /// to actions that share a label.
+  pub fn id(mut self, value: impl Into<SharedString>) -> Self {
+    if let Self::Action { id, .. } = &mut self {
+      *id = Some(value.into());
+    }
+    self
   }
 
   /// A line between two groups of actions.
@@ -131,14 +143,15 @@ impl RenderOnce for Menu {
     let keys = items
       .iter()
       .map(|item| match item {
-        MenuItem::Action { label, .. } => label.clone(),
+        MenuItem::Action { id: Some(id), .. } => format!("id {id}").into(),
+        MenuItem::Action { label, .. } => format!("label {label}").into(),
         MenuItem::Separator => SharedString::default(),
       })
       .collect();
-    let rows = row_focus(&id, keys, &enabled, window, cx);
+    let scroll = list_scroll(&id, window, cx);
+    let rows = row_focus(&id, keys, &enabled, &scroll, window, cx);
     let (handles, list_focus) = (rows.handles, rows.surface);
     let first = enabled.iter().position(|enabled| *enabled);
-    let scroll = list_scroll(&id, window, cx);
     let disabled = self.trigger.is_disabled();
     let popover = gpui_base::Popover::new(self.id)
       .trigger(self.trigger.opens_popup())
@@ -167,6 +180,7 @@ impl RenderOnce for Menu {
               shortcut,
               disabled,
               on_select,
+              ..
             } => {
               let popover = popover.clone();
               let focus = handles[index].clone();

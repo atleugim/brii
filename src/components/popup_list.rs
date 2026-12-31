@@ -66,11 +66,13 @@ struct RowState {
 /// One focus handle per row of the list `id`, kept across frames, so the arrow keys can move
 /// between rows and the list can open on the right one. `keys` names each row, and `enabled`
 /// says which can be picked. A row keeps its handle by its key when rows come and go; if the
-/// focused row goes, the last row left that can be picked takes focus, or the list itself.
+/// focused row goes, the last row left that can be picked takes focus, and `scroll` brings it into
+/// view; with none to pick, the list itself takes focus.
 pub(crate) fn row_focus(
   id: &ElementId,
   keys: Vec<SharedString>,
   enabled: &[bool],
+  scroll: &ScrollHandle,
   window: &mut Window,
   cx: &mut App,
 ) -> Rows {
@@ -104,7 +106,10 @@ pub(crate) fn row_focus(
       .any(|(handle, kept)| !kept && handle.is_focused(window));
     if lost_focus {
       match enabled.iter().rposition(|enabled| *enabled) {
-        Some(last) => handles[last].focus(window, cx),
+        Some(last) => {
+          handles[last].focus(window, cx);
+          scroll.scroll_to_item(last);
+        }
         None => state.read(cx).surface.clone().focus(window, cx),
       }
     }

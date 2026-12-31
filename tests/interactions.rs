@@ -1011,3 +1011,62 @@ fn escape_still_closes_a_menu_left_with_nothing_to_pick(cx: &mut TestAppContext)
   keys(cx, "escape");
   assert!(!shown(cx, 0usize), "Escape closes the menu");
 }
+
+#[gpui::test]
+fn focus_stays_on_its_action_among_actions_with_one_label(cx: &mut TestAppContext) {
+  let first_gone = Rc::new(Cell::new(false));
+  let (cx, log, harness) = open(cx, {
+    let first_gone = first_gone.clone();
+    move |log, _, _| {
+      let copy = |id: &'static str| {
+        let log = log.clone();
+        MenuItem::action("Copy", move |_, _| note(&log, id)).id(id)
+      };
+      let items: Vec<MenuItem> = ["first", "second", "third"]
+        .into_iter()
+        .filter(|id| !(first_gone.get() && *id == "first"))
+        .map(copy)
+        .collect();
+      Menu::new("menu", Button::new("trigger", "Edit"))
+        .items(items)
+        .into_any_element()
+    }
+  });
+
+  keys(cx, "tab enter down");
+  assert!(row_focused(cx, 1));
+  first_gone.set(true);
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  draw(cx);
+  assert!(
+    row_focused(cx, 0),
+    "the second action, now first, keeps focus"
+  );
+  press(cx, "enter");
+  assert_eq!(logged(&log), ["second"]);
+}
+
+#[gpui::test]
+fn focus_moved_off_a_removed_row_is_scrolled_into_view(cx: &mut TestAppContext) {
+  let first_gone = Rc::new(Cell::new(false));
+  let (cx, _, harness) = open(cx, {
+    let first_gone = first_gone.clone();
+    move |_, _, _| {
+      let skip = usize::from(first_gone.get());
+      Select::new("select")
+        .options(
+          (skip..30).map(|index| SelectOption::new(index.to_string(), format!("Option {index}"))),
+        )
+        .into_any_element()
+    }
+  });
+
+  keys(cx, "tab enter");
+  assert!(row_focused(cx, 0));
+  first_gone.set(true);
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  draw(cx);
+  draw(cx);
+  assert!(row_focused(cx, 28), "the last option takes focus");
+  assert!(element(cx, 28usize).visible(), "and is in view");
+}

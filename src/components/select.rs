@@ -122,7 +122,8 @@ impl RenderOnce for Select {
       .iter()
       .map(|option| option.value.clone())
       .collect();
-    let rows = row_focus(&self.id, keys, &enabled, window, cx);
+    let scroll = list_scroll(&self.id, window, cx);
+    let rows = row_focus(&self.id, keys, &enabled, &scroll, window, cx);
     let (handles, list_focus) = (rows.handles, rows.surface);
     let initial = self
       .options
@@ -151,7 +152,6 @@ impl RenderOnce for Select {
     let options = self.options;
     let value = self.value;
     let on_change = self.on_change;
-    let scroll = list_scroll(&id, window, cx);
     let popover = gpui_base::Popover::new(self.id)
       .trigger(trigger)
       .when(self.disabled, |this| this.open(false))
