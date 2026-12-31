@@ -3,12 +3,12 @@
 use std::rc::Rc;
 
 use gpui::{
-  AnyElement, App, ElementId, FocusHandle, FontWeight, IntoElement, RenderOnce, SharedString,
-  Window, div, prelude::*, px,
+  AnyElement, App, ElementId, FontWeight, IntoElement, RenderOnce, SharedString, Window, div,
+  prelude::*, px,
 };
 use gpui_base::{Dialog, DialogPopup};
 
-use crate::components::focus::focus_ring;
+use crate::components::focus::{focus_ring, hold_focus};
 use crate::components::text::readable_once;
 use crate::icons::{IconName, IconSize, icon};
 use crate::theme::Theme;
@@ -110,47 +110,10 @@ impl gpui::ParentElement for Modal {
   }
 }
 
-struct ModalState {
-  focus: FocusHandle,
-  was_open: bool,
-  before: Option<FocusHandle>,
-}
-
 impl RenderOnce for Modal {
   fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let palette = *Theme::palette(cx);
-    let state = window.use_keyed_state((self.id.clone(), "modal"), cx, |_, cx| ModalState {
-      focus: cx.focus_handle(),
-      was_open: false,
-      before: None,
-    });
-    let (focus, was_open) = {
-      let state = state.read(cx);
-      (state.focus.clone(), state.was_open)
-    };
-    if self.open != was_open {
-      let before = if self.open { window.focused(cx) } else { None };
-      let restore = state.update(cx, |state, _| {
-        state.was_open = self.open;
-        if self.open {
-          state.before = before;
-          None
-        } else {
-          state.before.take()
-        }
-      });
-      let focus = focus.clone();
-      let opening = self.open;
-      window.defer(cx, move |window, cx| {
-        if opening {
-          focus.focus(window, cx);
-        } else if let Some(before) = restore
-          && before.is_rendered(window)
-        {
-          before.focus(window, cx);
-        }
-      });
-    }
+    let focus = hold_focus((self.id.clone(), "modal").into(), self.open, window, cx);
 
     let on_close = self.on_close.clone();
     let close_button = self.on_close.clone().map(|on_close| {

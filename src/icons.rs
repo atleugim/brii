@@ -49,6 +49,7 @@ macro_rules! icons {
 icons! {
   Check => "check",
   Minus => "minus",
+  Plus => "plus",
   ChevronDown => "chevron-down",
   ChevronUp => "chevron-up",
   ChevronLeft => "chevron-left",

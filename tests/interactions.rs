@@ -1650,3 +1650,150 @@ fn a_page_goes_back_from_its_header(cx: &mut TestAppContext) {
     "the section is wider than the aside"
   );
 }
+
+#[gpui::test]
+fn a_number_field_steps_within_its_range(cx: &mut TestAppContext) {
+  let quantity = Rc::new(RefCell::new(None::<Entity<InputState>>));
+  let (cx, _, _) = open(cx, {
+    let quantity = quantity.clone();
+    move |_, window, cx| {
+      let state = quantity
+        .borrow_mut()
+        .get_or_insert_with(|| {
+          cx.new(|cx| {
+            InputState::new(window, cx)
+              .step(1.0)
+              .min(1.0)
+              .max(3.0)
+              .default_value("2")
+          })
+        })
+        .clone();
+      brii::NumberField::new(&state)
+        .label("Quantity")
+        .into_any_element()
+    }
+  });
+  let state = quantity.borrow().clone().unwrap();
+  let value = |cx: &mut VisualTestContext| cx.update(|_, cx| state.read(cx).value().to_string());
+
+  click(cx, "increment");
+  assert_eq!(value(cx), "3");
+  click(cx, "increment");
+  assert_eq!(value(cx), "3", "it stops at the top");
+  assert_eq!(element(cx, "increment").disabled(), Some(true));
+  click(cx, "decrement");
+  click(cx, "decrement");
+  click(cx, "decrement");
+  assert_eq!(value(cx), "1", "and at the bottom");
+}
+
+#[gpui::test]
+fn a_button_group_picks_by_pointer_and_keyboard(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    brii::ButtonGroup::new("range")
+      .items([
+        brii::ButtonGroupItem::new("day", "Day"),
+        brii::ButtonGroupItem::new("week", "Week"),
+        brii::ButtonGroupItem::new("month", "Month").disabled(true),
+      ])
+      .selected("day")
+      .on_select(move |value, _, _| note(&log, value.to_string()))
+      .into_any_element()
+  });
+
+  keys(cx, "tab");
+  assert_eq!(
+    element(cx, "day").focused(),
+    Some(true),
+    "Tab enters on the selected one"
+  );
+  keys(cx, "right right");
+  assert_eq!(
+    element(cx, "day").focused(),
+    Some(true),
+    "focus skips the disabled one and wraps"
+  );
+  keys(cx, "right");
+  press(cx, "enter");
+  click(cx, "month");
+  click(cx, "week");
+  assert_eq!(
+    logged(&log),
+    ["week", "week"],
+    "the disabled one is left out"
+  );
+}
+
+#[gpui::test]
+fn a_popover_opens_from_its_button_and_closes_with_escape(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    brii::Popover::new("filters", Button::new("open", "Filters"))
+      .child(Checkbox::new("paid").label("Paid"))
+      .into_any_element()
+  });
+
+  assert!(!shown(cx, "paid"));
+  click(cx, "open");
+  assert!(shown(cx, "paid"));
+  assert_eq!(element(cx, "open").expanded(), Some(true));
+  keys(cx, "escape");
+  assert!(!shown(cx, "paid"));
+}
+
+#[gpui::test]
+fn a_sheet_takes_focus_and_closes_like_a_modal(cx: &mut TestAppContext) {
+  let open_now = Rc::new(Cell::new(false));
+  let (cx, log, _) = open(cx, {
+    let open_now = open_now.clone();
+    move |log, _, cx| {
+      let view = cx.entity();
+      let (opener, closer) = (open_now.clone(), open_now.clone());
+      let closed = log.clone();
+      let reopen = view.clone();
+      div()
+        .size_full()
+        .child(Button::new("edit", "Edit").on_click(move |_, _, cx| {
+          opener.set(true);
+          reopen.update(cx, |_, cx| cx.notify());
+        }))
+        .child(
+          brii::Sheet::new("editor")
+            .open(open_now.get())
+            .title("Edit customer")
+            .child(Button::new("save", "Save"))
+            .on_close(move |_, cx| {
+              note(&closed, "close");
+              closer.set(false);
+              view.update(cx, |_, cx| cx.notify());
+            }),
+        )
+        .into_any_element()
+    }
+  });
+
+  assert!(by_role(cx, Role::Dialog, "Edit customer").is_none());
+  click(cx, "edit");
+  draw(cx);
+  assert!(by_role(cx, Role::Dialog, "Edit customer").is_some());
+  keys(cx, "tab");
+  let inside = ["close", "save"]
+    .iter()
+    .any(|id| element(cx, *id).focused() == Some(true));
+  assert!(inside, "Tab stays inside");
+  keys(cx, "escape");
+  draw(cx);
+  assert_eq!(logged(&log), ["close"]);
+  assert!(by_role(cx, Role::Dialog, "Edit customer").is_none());
+  assert_eq!(element(cx, "edit").focused(), Some(true), "focus goes back");
+
+  click(cx, "edit");
+  cx.simulate_click(point(px(4.0), px(300.0)), Modifiers::default());
+  draw(cx);
+  assert_eq!(
+    logged(&log),
+    ["close", "close"],
+    "a press on the backdrop closes it"
+  );
+}

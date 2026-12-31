@@ -3,12 +3,12 @@
 //! theme it opens with; otherwise it follows the system.
 
 use brii::{
-  Appearance, Avatar, AvatarSize, Background, Banner, Border, Button, ButtonVariant, Checkbox,
-  Collapsible, ControlSize, DescriptionList, EmptyState, HeadingLevel, IconName, InlineError,
-  InputState, Link, Menu, MenuItem, Modal, Pagination, ProgressBar, RadioGroup, RadioOption,
-  Radius, Select, SelectOption, Skeleton, Slider, SliderState, Space, Spinner, Switch, TabItem,
-  Tabs, Tag, TextColor, TextField, Theme, Thumbnail, Toast, Tone, Tooltip, badge, divider, frame,
-  heading, hstack, kbd, paragraph, stack, text,
+  Appearance, Avatar, AvatarSize, Background, Banner, Border, Button, ButtonGroup, ButtonGroupItem,
+  ButtonVariant, Checkbox, Collapsible, ControlSize, DescriptionList, EmptyState, HeadingLevel,
+  IconName, InlineError, InputState, Link, Menu, MenuItem, Modal, NumberField, Pagination, Popover,
+  ProgressBar, RadioGroup, RadioOption, Radius, Select, SelectOption, Sheet, Skeleton, Slider,
+  SliderState, Space, Spinner, Switch, TabItem, Tabs, Tag, TextColor, TextField, Theme, Thumbnail,
+  Toast, Tone, Tooltip, badge, divider, frame, heading, hstack, kbd, paragraph, stack, text,
 };
 use gpui::{
   App, Bounds, Context, Entity, IntoElement, Render, SharedString, Window, WindowBounds,
@@ -18,6 +18,9 @@ use gpui::{
 struct Gallery {
   name: Entity<InputState>,
   email: Entity<InputState>,
+  quantity: Entity<InputState>,
+  range: SharedString,
+  editing: bool,
   search: Entity<InputState>,
   volume: Entity<SliderState>,
   notifications: bool,
@@ -40,6 +43,15 @@ impl Gallery {
     Self {
       name: cx.new(|cx| InputState::new(window, cx).placeholder("Ada Lovelace")),
       email: cx.new(|cx| InputState::new(window, cx).default_value("ada@")),
+      quantity: cx.new(|cx| {
+        InputState::new(window, cx)
+          .step(1.0)
+          .min(1.0)
+          .max(99.0)
+          .default_value("1")
+      }),
+      range: "week".into(),
+      editing: false,
       search: cx.new(|cx| InputState::new(window, cx).placeholder("Search components")),
       volume: cx.new(|_| {
         SliderState::new()
@@ -323,6 +335,46 @@ impl Render for Gallery {
               ),
           ))
           .child(section(
+            "Groups and panels",
+            stack()
+              .gap(Space::Base)
+              .child(
+                ButtonGroup::new("range")
+                  .items([
+                    ButtonGroupItem::new("day", "Day"),
+                    ButtonGroupItem::new("week", "Week"),
+                    ButtonGroupItem::new("month", "Month"),
+                  ])
+                  .selected(self.range.clone())
+                  .on_select(cx.listener(|this, value: &SharedString, _, cx| {
+                    this.range = value.clone();
+                    cx.notify();
+                  })),
+              )
+              .child(
+                div()
+                  .w(px(200.0))
+                  .child(NumberField::new(&self.quantity).label("Quantity")),
+              )
+              .child(
+                hstack()
+                  .gap(Space::Small200)
+                  .child(
+                    Popover::new("filters", Button::new("filters-button", "Filters"))
+                      .child(Checkbox::new("filter-paid").label("Paid"))
+                      .child(Checkbox::new("filter-unfulfilled").label("Unfulfilled")),
+                  )
+                  .child(
+                    Button::new("edit-customer", "Edit customer…").on_click(cx.listener(
+                      |this, _, _, cx| {
+                        this.editing = true;
+                        cx.notify();
+                      },
+                    )),
+                  ),
+              ),
+          ))
+          .child(section(
             "Modal and toasts",
             hstack()
               .gap(Space::Small200)
@@ -485,6 +537,19 @@ impl Render for Gallery {
               .child(text("Monospaced: ~/Developer/personal/brii").mono()),
           )),
       )
+      .child({
+        let gallery = cx.entity();
+        Sheet::new("customer-sheet")
+          .open(self.editing)
+          .title("Edit customer")
+          .child(TextField::new(&self.name).label("Name"))
+          .on_close(move |_, cx| {
+            gallery.update(cx, |gallery, cx| {
+              gallery.editing = false;
+              cx.notify();
+            })
+          })
+      })
       .child({
         let gallery = cx.entity();
         let close = move |cx: &mut App| {

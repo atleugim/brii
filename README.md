@@ -51,10 +51,10 @@ Switch themes at any time with `brii::set_theme`.
 |---|---|
 | Layout | `Page`, `Layout`, `Frame`, `Stack`, `Divider`, `Card`, `Collapsible` |
 | Typography | `Text`, `Paragraph`, `Heading`, `List`, `DescriptionList` |
-| Actions | `Button`, `Link`, `Menu` |
-| Forms | `TextField`, `Checkbox`, `RadioGroup`, `Switch`, `Select`, `Slider` |
+| Actions | `Button`, `ButtonGroup`, `Link`, `Menu` |
+| Forms | `TextField`, `NumberField`, `Checkbox`, `RadioGroup`, `Switch`, `Select`, `Slider` |
 | Navigation | `Tabs`, `Pagination` |
-| Overlays | `Modal`, `Menu`, `Tooltip` |
+| Overlays | `Modal`, `Sheet`, `Popover`, `Menu`, `Tooltip` |
 | Feedback | `Badge`, `Banner`, `Toast`, `InlineError`, `ProgressBar`, `Spinner`, `Skeleton`, `EmptyState` |
 | Media | `Icon`, `Kbd`, `Avatar`, `Thumbnail`, `Tag` |
 
