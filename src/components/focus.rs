@@ -24,7 +24,8 @@ pub(crate) fn focus_ring(color: Hsla) -> BoxShadow {
 
 /// The panels open now, oldest first, so one that closes can leave focus in the one under it.
 #[derive(Default)]
-struct OpenPanels(Vec<FocusHandle>);
+/// Held weakly: a panel that goes away without closing, with its window say, drops out.
+struct OpenPanels(Vec<gpui::WeakFocusHandle>);
 
 impl gpui::Global for OpenPanels {}
 
@@ -67,9 +68,9 @@ pub(crate) fn hold_focus(
       }
     });
     let panels = &mut cx.default_global::<OpenPanels>().0;
-    panels.retain(|panel| *panel != focus);
+    panels.retain(|panel| *panel != focus && panel.upgrade().is_some());
     if open {
-      panels.push(focus.clone());
+      panels.push(focus.downgrade());
     }
     let focus = focus.clone();
     window.defer(cx, move |window, cx| {
@@ -85,8 +86,8 @@ pub(crate) fn hold_focus(
         .0
         .iter()
         .rev()
-        .find(|panel| panel.is_rendered(window))
-        .cloned();
+        .filter_map(|panel| panel.upgrade())
+        .find(|panel| panel.is_rendered(window));
       let before = restore.filter(|before| before.is_rendered(window));
       match (before, under) {
         (Some(before), Some(under)) if !under.contains(&before, window) => under.focus(window, cx),
@@ -98,6 +99,10 @@ pub(crate) fn hold_focus(
   }
   focus
 }
+
+/// The key context of a picker's panel. Enter there belongs to the panel's controls, a day or a
+/// swatch, not to the picker or a modal around it: `init` unbinds it for this context.
+pub(crate) const PICKER_PANEL: &str = "BriiPickerPanel";
 
 /// Where a panel's trigger was last drawn, so a press on it is not read as a press outside the
 /// panel: the trigger toggles the panel itself.

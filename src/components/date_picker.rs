@@ -7,7 +7,7 @@ use gpui::{
 use gpui_base::TestSupportExt as _;
 use gpui_base::{Calendar, CalendarEvent, CalendarItemKind, CalendarState};
 
-use crate::components::focus::{DISABLED_OPACITY, TriggerArea, focus_ring};
+use crate::components::focus::{DISABLED_OPACITY, PICKER_PANEL, TriggerArea, focus_ring};
 use crate::components::text::readable_once;
 use crate::icons::{IconName, IconSize, icon};
 use crate::theme::Theme;
@@ -200,6 +200,7 @@ impl RenderOnce for DatePicker {
           div()
             .id("calendar-panel")
             .test_support()
+            .key_context(PICKER_PANEL)
             .occlude()
             .mt(Space::Small400.px())
             .p(Space::Base.px())
@@ -314,7 +315,22 @@ impl RenderOnce for DatePicker {
     let root = gpui_base::DatePicker::new(self.id, &focus)
       .open(open)
       .disabled(self.disabled)
-      .on_open_change(move |open, window, cx| set_open(open, window, cx))
+      .on_open_change({
+        let set_open = set_open.clone();
+        move |open, window, cx| set_open(open, window, cx)
+      })
+      // gpui-base opens the picker on Enter only where a modal binds it; Enter, Space and Down
+      // open it anywhere.
+      .when(!open && !self.disabled, |this| {
+        this.on_key_down(move |event, window, cx| {
+          if matches!(event.keystroke.key.as_str(), "enter" | "space" | "down")
+            && !event.keystroke.modifiers.modified()
+          {
+            cx.stop_propagation();
+            set_open(true, window, cx);
+          }
+        })
+      })
       .aria_label(
         self
           .label

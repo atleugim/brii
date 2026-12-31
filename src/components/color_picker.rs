@@ -7,7 +7,7 @@ use gpui::{
 use gpui_base::TestSupportExt as _;
 use gpui_base::{ColorPickerState, ColorSwatch};
 
-use crate::components::focus::{DISABLED_OPACITY, TriggerArea, focus_ring};
+use crate::components::focus::{DISABLED_OPACITY, PICKER_PANEL, TriggerArea, focus_ring};
 use crate::components::text::readable_once;
 use crate::components::text_field::TextField;
 use crate::theme::Theme;
@@ -127,6 +127,16 @@ impl RenderOnce for ColorPicker {
           }
           state.set_open(open, cx)
         });
+        // `clear_preview` leaves alone text that never parsed, such as "#12": the field shows
+        // the color again.
+        if !open {
+          let (value, field) = {
+            let state = state.read(cx);
+            (state.value(), state.hex_input().clone())
+          };
+          let text = value.map(hex).unwrap_or_default();
+          field.update(cx, |field, cx| field.set_value(text, window, cx));
+        }
       }
     };
     let shown: SharedString = value.map(hex).unwrap_or_else(|| "No color".into()).into();
@@ -168,6 +178,7 @@ impl RenderOnce for ColorPicker {
           div()
             .id("color-panel")
             .test_support()
+            .key_context(PICKER_PANEL)
             .track_focus(&panel_focus)
             .occlude()
             .w(px(240.0))

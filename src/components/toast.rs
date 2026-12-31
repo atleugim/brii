@@ -120,6 +120,9 @@ impl Render for Toasts {
         .role(if critical { Role::Alert } else { Role::Status })
         // A press on the toast stays on it, not on what it covers; scrolling still reaches that.
         .block_mouse_except_scroll()
+        // A press leaves focus where it was, in a modal under the toast say, so removing the
+        // toast does not leave the window with no focus.
+        .capture_any_mouse_down(|_, window, _| window.prevent_default())
         .aria_label(toast.message.clone())
         .flex()
         .items_center()
