@@ -305,6 +305,7 @@ impl RenderOnce for ContextMenu {
 
     let open = {
       let (state, handles, list_focus) = (state.clone(), handles.clone(), list_focus.clone());
+      let scroll = scroll.clone();
       move |at: Point<Pixels>, window: &mut Window, cx: &mut App| {
         let before = window.focused(cx);
         state.update(cx, |state, cx| {
@@ -312,6 +313,8 @@ impl RenderOnce for ContextMenu {
           state.before = before;
           cx.notify();
         });
+        // The list keeps its scroll between openings, so it starts back at the first action.
+        scroll.scroll_to_item(first.unwrap_or(0));
         match first {
           Some(first) => handles[first].focus(window, cx),
           None => list_focus.focus(window, cx),
@@ -342,19 +345,20 @@ impl RenderOnce for ContextMenu {
           surface((id.clone(), "menu"), &list_focus, &scroll, cx)
             .role(Role::Menu)
             .occlude()
-            .on_key_down(move |event, window, cx| {
-              if event.keystroke.key == "escape" {
-                on_escape(window, cx);
-                cx.stop_propagation();
-              } else {
-                arrows(event, window, cx);
-              }
+            // gpui-base's popover context binds Escape to Cancel here, ahead of an enclosing
+            // dialog's, so Escape closes only the menu.
+            .key_context("PopoverContent")
+            .on_action(move |_: &gpui_base::actions::Cancel, window, cx| {
+              on_escape(window, cx);
+              cx.stop_propagation();
             })
+            .on_key_down(arrows)
             .on_mouse_down_out(move |_, window, cx| on_outside(window, cx))
             .children(rows),
         ),
       )
-      .with_priority(1)
+      // Above the dialog the target is in, if any, and below any opened after it.
+      .with_priority(gpui_base::layer_priority(gpui_base::POPUP_PRIORITY))
     });
 
     let (by_pointer, by_keys) = (open.clone(), open);

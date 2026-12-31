@@ -4590,3 +4590,51 @@ fn a_context_menu_opens_from_the_keyboard_and_escape_gives_focus_back(cx: &mut T
   assert!(!context_menu_shown(cx), "a press outside closes it");
   assert!(logged(&log).is_empty());
 }
+
+#[gpui::test]
+fn a_context_menu_in_a_modal_shows_over_it_and_escape_closes_only_the_menu(
+  cx: &mut TestAppContext,
+) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let (rename, closed) = (log.clone(), log.clone());
+    let actions = (0..30).map(|ix| brii::MenuItem::action(format!("Action {ix}"), |_, _| {}));
+    brii::Modal::new("files")
+      .open(true)
+      .title("Files")
+      .child(
+        brii::ContextMenu::new("file-menu", Button::new("file", "notes.txt")).items(
+          std::iter::once(brii::MenuItem::action("Rename", move |_, _| {
+            note(&rename, "rename")
+          }))
+          .chain(actions),
+        ),
+      )
+      .on_close(move |_, _| note(&closed, "close modal"))
+      .into_any_element()
+  });
+
+  let file = element(cx, "file");
+  right_click(cx, file.bounds().center());
+  assert!(context_menu_shown(cx));
+  keys(cx, "escape");
+  assert!(!context_menu_shown(cx), "Escape closes the menu");
+  assert!(logged(&log).is_empty(), "and leaves the modal open");
+
+  // Reopened after it was scrolled, it starts on its first action, in view.
+  right_click(cx, file.bounds().center());
+  keys(cx, "end");
+  keys(cx, "escape");
+  right_click(cx, file.bounds().center());
+  let rename = by_role(cx, Role::MenuItem, "Rename").expect("the first action");
+  assert_eq!(rename.focused(), Some(true));
+  assert!(
+    (rename.bounds().origin.y - file.bounds().center().y).abs() < px(24.0),
+    "the first action is in view, at the pointer, not scrolled away"
+  );
+  click_at(cx, &rename);
+  assert_eq!(
+    logged(&log),
+    ["rename"],
+    "the menu is over the modal, so the click reaches it"
+  );
+}
