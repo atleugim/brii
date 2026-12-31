@@ -52,7 +52,7 @@ Switch themes at any time with `brii::set_theme`.
 | Layout | `Page`, `Layout`, `Frame`, `Stack`, `Divider`, `Card`, `Collapsible` |
 | Typography | `Text`, `Paragraph`, `Heading`, `List`, `DescriptionList` |
 | Actions | `Button`, `ButtonGroup`, `Link`, `Menu` |
-| Forms | `TextField`, `NumberField`, `Combobox`, `DatePicker`, `ColorPicker`, `Checkbox`, `RadioGroup`, `Switch`, `Select`, `Slider`, `RangeSlider`, `DropZone` |
+| Forms | `TextField`, `TextArea`, `NumberField`, `TimeField`, `PinInput`, `Combobox`, `DatePicker`, `ColorPicker`, `Checkbox`, `RadioGroup`, `Switch`, `Select`, `Slider`, `RangeSlider`, `DropZone` |
 | Data | `DataTable`, `IndexTable`, `ResourceList`, `Filters` |
 | Navigation | `Tabs`, `Pagination` |
 | Overlays | `Modal`, `Sheet`, `Popover`, `Menu`, `Tooltip` |

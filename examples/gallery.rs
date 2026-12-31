@@ -6,11 +6,12 @@ use brii::{
   Appearance, AppliedFilter, Avatar, AvatarSize, Background, Banner, Border, Button, ButtonGroup,
   ButtonGroupItem, ButtonVariant, CalendarState, Checkbox, Collapsible, ColorPicker,
   ColorPickerState, Combobox, ControlSize, DataColumn, DataTable, DatePicker, DescriptionList,
-  DropZone, DroppedFiles, EmptyState, Filters, HeadingLevel, IconName, IndexTable, InlineError,
-  InputState, Link, MediaCard, Menu, MenuItem, Modal, NumberField, Pagination, Popover,
-  ProgressBar, RadioGroup, RadioOption, Radius, RangeSlider, ResourceItem, ResourceList, Select,
-  SelectOption, Sheet, Skeleton, Slider, SliderState, SortDirection, Space, Spinner, Switch,
-  TabItem, Tabs, Tag, TextColor, TextField, Theme, Thumbnail, Toast, Tone, Tooltip, VideoThumbnail,
+  DropZone, DroppedFiles, EmptyState, Filters, HeadingLevel, HourCycle, IconName, IndexTable,
+  InlineError, InputState, Link, MediaCard, Menu, MenuItem, Modal, NumberField, OtpState,
+  Pagination, PinInput, Popover, ProgressBar, RadioGroup, RadioOption, Radius, RangeSlider,
+  ResourceItem, ResourceList, Select, SelectOption, Sheet, Skeleton, Slider, SliderState,
+  SortDirection, Space, Spinner, Switch, TabItem, Tabs, Tag, TextArea, TextColor, TextField,
+  TextareaState, Theme, Thumbnail, TimeField, TimeFieldState, Toast, Tone, Tooltip, VideoThumbnail,
   badge, divider, frame, heading, hstack, kbd, paragraph, stack, text,
 };
 use gpui::{
@@ -20,6 +21,9 @@ use gpui::{
 
 struct Gallery {
   name: Entity<InputState>,
+  note: Entity<TextareaState>,
+  starts_at: Entity<TimeFieldState>,
+  code: Entity<OtpState>,
   email: Entity<InputState>,
   quantity: Entity<InputState>,
   country: Entity<InputState>,
@@ -55,6 +59,13 @@ impl Gallery {
   fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
     Self {
       name: cx.new(|cx| InputState::new(window, cx).placeholder("Ada Lovelace")),
+      note: cx.new(|cx| {
+        TextareaState::new(window, cx)
+          .auto_grow(3, 8)
+          .placeholder("Add a note for the team")
+      }),
+      starts_at: cx.new(|cx| TimeFieldState::new(window, cx).hour_cycle(HourCycle::H12)),
+      code: cx.new(|cx| OtpState::new(6, window, cx)),
       email: cx.new(|cx| InputState::new(window, cx).default_value("ada@")),
       quantity: cx.new(|cx| {
         InputState::new(window, cx)
@@ -176,7 +187,19 @@ impl Render for Gallery {
                   .label("Email")
                   .error(email_error),
               )
-              .child(TextField::new(&self.search).prefix(IconName::Search)),
+              .child(TextField::new(&self.search).prefix(IconName::Search))
+              .child(
+                TextArea::new(&self.note)
+                  .label("Note")
+                  .details("It grows with the text, up to eight lines."),
+              )
+              .child(
+                hstack()
+                  .gap(Space::Large100)
+                  .items_start()
+                  .child(TimeField::new("starts-at", &self.starts_at).label("Starts at"))
+                  .child(PinInput::new("code", &self.code).label("Verification code")),
+              ),
           ))
           .child(section(
             "Selection",

@@ -3872,3 +3872,132 @@ fn a_media_card_has_a_heading_its_actions_and_a_dismiss_button(cx: &mut TestAppC
   assert_eq!(logged(&log), ["start", "dismiss"]);
   assert!(by_role(cx, Role::Button, "Dismiss").is_some());
 }
+
+#[gpui::test]
+fn a_text_area_takes_several_lines_and_is_named_for_assistive_technology(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::TextareaState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let note = slot
+        .borrow_mut()
+        .get_or_insert_with(|| {
+          cx.new(|cx| {
+            brii::TextareaState::new(window, cx)
+              .auto_grow(3, 6)
+              .placeholder("Add a note")
+          })
+        })
+        .clone();
+      div()
+        .w(px(320.0))
+        .flex()
+        .flex_col()
+        .child(brii::TextArea::new(&note).label("Note"))
+        .into_any_element()
+    }
+  });
+  let note = slot.borrow().clone().expect("the field is drawn");
+
+  let field = by_role(cx, Role::MultilineTextInput, "Note").expect("a labelled multi-line input");
+  assert_eq!(field.placeholder(), Some("Add a note"));
+  click_at(cx, &field);
+  cx.simulate_input("First line");
+  keys(cx, "enter");
+  cx.simulate_input("Second line");
+  draw(cx);
+  assert_eq!(
+    cx.update(|_, cx| note.read(cx).value()).as_ref(),
+    "First line\nSecond line",
+    "Enter starts a new line"
+  );
+}
+
+#[gpui::test]
+fn a_time_field_is_named_by_its_label_and_takes_typed_and_stepped_times(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::TimeFieldState>>));
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    move |_, window, cx| {
+      let start = slot
+        .borrow_mut()
+        .get_or_insert_with(|| cx.new(|cx| brii::TimeFieldState::new(window, cx)))
+        .clone();
+      brii::TimeField::new("start", &start)
+        .label("Starts at")
+        .into_any_element()
+    }
+  });
+  let start = slot.borrow().clone().expect("the field is drawn");
+
+  assert!(
+    by_role(cx, Role::Group, "Starts at").is_some(),
+    "the label names the field"
+  );
+  let input = cx.update(|window, _| {
+    snapshots(window)
+      .into_iter()
+      .find(|element| element.role() == Some(Role::TimeInput))
+      .expect("a time input")
+  });
+  click_at(cx, &input);
+  keys(cx, "0 9 3 0");
+  assert_eq!(
+    cx.update(|_, cx| start.read(cx).time()),
+    brii::Time::new(9, 30, 0, 0).unwrap()
+  );
+  keys(cx, "up");
+  assert_eq!(
+    cx.update(|_, cx| start.read(cx).time()),
+    brii::Time::new(9, 31, 0, 0).unwrap(),
+    "Up steps the part in focus"
+  );
+}
+
+#[gpui::test]
+fn a_pin_input_fills_its_boxes_and_says_when_the_code_is_complete(cx: &mut TestAppContext) {
+  let slot = Rc::new(RefCell::new(None::<Entity<brii::OtpState>>));
+  let log = Log::default();
+  let (cx, _, _) = open(cx, {
+    let slot = slot.clone();
+    let log = log.clone();
+    move |_, window, cx| {
+      let code = slot
+        .borrow_mut()
+        .get_or_insert_with(|| {
+          let code = cx.new(|cx| brii::OtpState::new(4, window, cx));
+          let log = log.clone();
+          cx.subscribe(&code, move |_, _, event, _| {
+            if let brii::OtpEvent::Complete = event {
+              note(&log, "complete");
+            }
+          })
+          .detach();
+          code
+        })
+        .clone();
+      brii::PinInput::new("code", &code)
+        .label("Verification code")
+        .into_any_element()
+    }
+  });
+  let code = slot.borrow().clone().expect("the field is drawn");
+
+  let group = by_role(cx, Role::Group, "Verification code").expect("the label names the boxes");
+  assert_eq!(group.description(), Some("4 digits"));
+  click(cx, "boxes");
+  keys(cx, "1 2 a 3");
+  assert_eq!(
+    cx.update(|_, cx| code.read(cx).value().clone()).as_ref(),
+    "123",
+    "only digits go in"
+  );
+  assert!(logged(&log).is_empty());
+  keys(cx, "backspace 9 8");
+  assert_eq!(
+    cx.update(|_, cx| code.read(cx).value().clone()).as_ref(),
+    "1298"
+  );
+  assert_eq!(logged(&log), ["complete"]);
+  assert!(text_shown(cx, "8"), "the digits show in their boxes");
+}

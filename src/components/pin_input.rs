@@ -1,0 +1,201 @@
+//! PinInput: a short code of digits, such as one sent to verify a sign-in, one box per digit.
+
+use gpui::{
+  App, ElementId, Entity, Focusable as _, FontWeight, IntoElement, MouseButton, RenderOnce, Role,
+  SharedString, Window, div, prelude::*, px,
+};
+use gpui_base::{OtpInput, OtpState, TestSupportExt as _};
+
+use crate::components::focus::{DISABLED_OPACITY, focus_ring};
+use crate::components::text::readable_once;
+use crate::icons::{IconName, IconSize, icon};
+use crate::theme::Theme;
+use crate::tokens::{ControlSize, Space, TextSize};
+
+/// One box per digit around an [`OtpState`] the caller owns, which sets how many there are and
+/// whether the digits show:
+///
+/// ```ignore
+/// let code = cx.new(|cx| OtpState::new(6, window, cx));
+/// // In render:
+/// PinInput::new("code", &code).label("Verification code")
+/// ```
+///
+/// Digits fill the boxes from the left and Backspace takes the last one away. Subscribe to the
+/// state for `OtpEvent::Complete` to hear when the last box is filled. Assistive technology hears
+/// a group named by the label that says how many digits it takes.
+#[derive(IntoElement)]
+pub struct PinInput {
+  id: ElementId,
+  state: Entity<OtpState>,
+  label: Option<SharedString>,
+  error: Option<SharedString>,
+  size: ControlSize,
+  disabled: bool,
+}
+
+impl PinInput {
+  pub fn new(id: impl Into<ElementId>, state: &Entity<OtpState>) -> Self {
+    Self {
+      id: id.into(),
+      state: state.clone(),
+      label: None,
+      error: None,
+      size: ControlSize::Base,
+      disabled: false,
+    }
+  }
+
+  /// What the code is, above the boxes. Assistive technology announces it too.
+  pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+    self.label = Some(label.into());
+    self
+  }
+
+  /// What is wrong with the code, under the boxes, which turn red. `None` clears it.
+  pub fn error(mut self, error: Option<impl Into<SharedString>>) -> Self {
+    self.error = error.map(Into::into);
+    self
+  }
+
+  pub fn size(mut self, size: ControlSize) -> Self {
+    self.size = size;
+    self
+  }
+
+  pub fn disabled(mut self, disabled: bool) -> Self {
+    self.disabled = disabled;
+    self
+  }
+}
+
+impl RenderOnce for PinInput {
+  fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    let palette = *Theme::palette(cx);
+    let disabled = self.disabled;
+    let state = self.state.read(cx);
+    let focused = !disabled && state.focus_handle(cx).is_focused(window);
+    let caret = focused && state.cursor_visible(cx);
+    let masked = state.is_masked();
+    let length = state.len();
+    let digits: Vec<char> = state.value().chars().collect();
+    // The box the next digit goes in, or the last one once all are filled.
+    let current = digits.len().min(length.saturating_sub(1));
+    let invalid = self.error.is_some();
+    // Square boxes a bit larger than a field, since each holds one digit to read at a glance.
+    let (side, text) = match self.size {
+      ControlSize::Base => (px(44.0), TextSize::Large),
+      ControlSize::Small => (ControlSize::Small.height(), TextSize::Base),
+    };
+    let radius = self.size.radius().px();
+
+    let cells = (0..length).map(|ix| {
+      let here = focused && ix == current;
+      let border = if invalid {
+        palette.critical.text
+      } else if here {
+        palette.focus_ring
+      } else {
+        palette.border_strong
+      };
+      // A masked digit shows a dot and stays out of the accessibility tree.
+      let shown = digits.get(ix).map(|&digit| {
+        if masked {
+          SharedString::new_static("●").into_any_element()
+        } else {
+          readable_once("digit", digit.to_string().into()).into_any_element()
+        }
+      });
+      div()
+        .id(("cell", ix))
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(side)
+        .rounded(radius)
+        .border_1()
+        .border_color(border)
+        .bg(palette.surface_input)
+        .text_size(text.px())
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(palette.text)
+        .when(here, |this| {
+          this.shadow(vec![focus_ring(border.opacity(0.25))])
+        })
+        .children(shown)
+        // The caret waits in the empty box the next digit goes in.
+        .when(here && caret && digits.len() < length, |this| {
+          this.child(
+            div()
+              .absolute()
+              .w(px(1.5))
+              .h(text.line_height() * 0.8)
+              .bg(palette.text),
+          )
+        })
+    });
+
+    let description = SharedString::from(format!("{length} digits"));
+    let label = self.label.clone();
+    div()
+      .id(self.id)
+      .test_support()
+      .role(Role::Group)
+      .when_some(self.label, |this, label| this.aria_label(label))
+      .aria_description(description)
+      .flex()
+      .flex_col()
+      .items_start()
+      .gap(Space::Small400.px())
+      .when_some(label, |this, label| {
+        this.child(
+          div()
+            .text_size(TextSize::Base.px())
+            .line_height(TextSize::Base.line_height())
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(palette.text)
+            .child(label),
+        )
+      })
+      .child(
+        div()
+          .id("boxes")
+          .test_support()
+          .when(!disabled, |this| {
+            let state = self.state.clone();
+            // gpui-base's root takes the keys but not the click, so a click on a box focuses it.
+            this
+              .cursor_text()
+              .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                state.update(cx, |state, cx| state.focus(window, cx));
+              })
+          })
+          .child(
+            OtpInput::new(&self.state)
+              .disabled(disabled)
+              .flex()
+              .gap(Space::Small300.px())
+              .when(disabled, |this| this.opacity(DISABLED_OPACITY))
+              .children(cells),
+          ),
+      )
+      .when_some(self.error, |this, error| {
+        this.child(
+          div()
+            .flex()
+            .items_center()
+            .gap(Space::Small400.px())
+            .text_size(TextSize::Small.px())
+            .line_height(TextSize::Small.line_height())
+            .text_color(palette.critical.text)
+            .child(
+              icon(IconName::CircleAlert)
+                .size(IconSize::Small)
+                .color(palette.critical.text),
+            )
+            .child(readable_once("error", error)),
+        )
+      })
+  }
+}
