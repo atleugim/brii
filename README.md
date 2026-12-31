@@ -52,7 +52,8 @@ Switch themes at any time with `brii::set_theme`.
 | Layout | `Frame`, `Stack`, `Divider`, `Card` |
 | Typography | `Text`, `Paragraph`, `Heading` |
 | Actions | `Button`, `Link`, `Menu` |
-| Forms | `TextField`, `Checkbox`, `Switch`, `Select`, `Slider` |
+| Forms | `TextField`, `Checkbox`, `RadioGroup`, `Switch`, `Select`, `Slider` |
+| Navigation | `Tabs` |
 | Feedback | `Badge`, `Tooltip`, `Banner`, `ProgressBar`, `Spinner` |
 | Media | `Icon`, `Kbd`, `Avatar`, `Tag` |
 

@@ -1285,3 +1285,97 @@ fn feedback_and_media_reach_assistive_technology_without_clashing(cx: &mut TestA
   cx.simulate_accessibility_activation();
   draw(cx);
 }
+
+fn shipping(log: &Log, value: Option<&'static str>) -> AnyElement {
+  let log = log.clone();
+  brii::RadioGroup::new("shipping")
+    .label("Shipping")
+    .options([
+      brii::RadioOption::new("standard", "Standard").details("3 to 5 days"),
+      brii::RadioOption::new("pickup", "Pickup").disabled(true),
+      brii::RadioOption::new("express", "Express"),
+    ])
+    .value(value)
+    .on_change(move |value, _, _| note(&log, value.to_string()))
+    .into_any_element()
+}
+
+#[gpui::test]
+fn a_radio_group_reports_the_picked_option(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| shipping(log, Some("standard")));
+
+  click(cx, "express");
+  click(cx, "pickup");
+  assert_eq!(
+    logged(&log),
+    ["express"],
+    "a disabled option can't be picked"
+  );
+  let express = by_role(cx, Role::RadioButton, "Express").expect("the option");
+  assert_eq!(
+    express.checked(),
+    Some(false),
+    "the app decides what is picked"
+  );
+  assert_eq!(
+    by_role(cx, Role::RadioButton, "Standard").and_then(|radio| radio.checked()),
+    Some(true)
+  );
+}
+
+#[gpui::test]
+fn the_arrow_keys_pick_the_next_radio_skipping_disabled_ones(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| shipping(log, Some("standard")));
+
+  keys(cx, "tab");
+  assert_eq!(
+    element(cx, "standard").focused(),
+    Some(true),
+    "Tab reaches the picked one"
+  );
+  keys(cx, "down");
+  assert_eq!(element(cx, "express").focused(), Some(true));
+  assert_eq!(logged(&log), ["express"]);
+}
+
+#[gpui::test]
+fn tabs_select_by_pointer_and_keyboard(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    brii::Tabs::new("orders")
+      .tabs([
+        brii::TabItem::new("all", "All"),
+        brii::TabItem::new("archived", "Archived").disabled(true),
+        brii::TabItem::new("open", "Open"),
+      ])
+      .selected("all")
+      .on_select(move |value, _, _| note(&log, value.to_string()))
+      .into_any_element()
+  });
+
+  let all = by_role(cx, Role::Tab, "All").expect("the tab");
+  assert_eq!(all.selected(), Some(true));
+  keys(cx, "tab");
+  assert_eq!(
+    element(cx, "all").focused(),
+    Some(true),
+    "Tab reaches the selected tab"
+  );
+  keys(cx, "right");
+  assert_eq!(
+    element(cx, "open").focused(),
+    Some(true),
+    "Right skips the disabled tab"
+  );
+  assert!(logged(&log).is_empty(), "moving focus does not select");
+  press(cx, "enter");
+  assert_eq!(logged(&log), ["open"]);
+
+  click(cx, "archived");
+  click(cx, "all");
+  assert_eq!(
+    logged(&log),
+    ["open", "all"],
+    "a disabled tab can't be selected"
+  );
+}

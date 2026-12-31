@@ -4,9 +4,10 @@
 
 use brii::{
   Appearance, Avatar, AvatarSize, Background, Banner, Border, Button, ButtonVariant, Checkbox,
-  ControlSize, HeadingLevel, IconName, InputState, Link, Menu, MenuItem, ProgressBar, Radius,
-  Select, SelectOption, Slider, SliderState, Space, Spinner, Switch, Tag, TextColor, TextField,
-  Theme, Tone, Tooltip, badge, divider, frame, heading, hstack, kbd, paragraph, stack, text,
+  ControlSize, HeadingLevel, IconName, InputState, Link, Menu, MenuItem, ProgressBar, RadioGroup,
+  RadioOption, Radius, Select, SelectOption, Slider, SliderState, Space, Spinner, Switch, TabItem,
+  Tabs, Tag, TextColor, TextField, Theme, Tone, Tooltip, badge, divider, frame, heading, hstack,
+  kbd, paragraph, stack, text,
 };
 use gpui::{
   App, Bounds, Context, Entity, IntoElement, Render, SharedString, Window, WindowBounds,
@@ -26,6 +27,8 @@ struct Gallery {
   last_action: SharedString,
   banner_shown: bool,
   tags: Vec<SharedString>,
+  shipping: SharedString,
+  tab: SharedString,
 }
 
 impl Gallery {
@@ -51,6 +54,8 @@ impl Gallery {
       tags: ["Design", "Rust", "Accessibility"]
         .map(SharedString::from)
         .to_vec(),
+      shipping: "standard".into(),
+      tab: "all".into(),
     }
   }
 }
@@ -129,6 +134,20 @@ impl Render for Gallery {
             "Selection",
             stack()
               .gap(Space::Large100)
+              .child(
+                RadioGroup::new("shipping")
+                  .label("Shipping")
+                  .options([
+                    RadioOption::new("standard", "Standard").details("3 to 5 business days."),
+                    RadioOption::new("express", "Express").details("The next business day."),
+                    RadioOption::new("pickup", "Pickup").disabled(true),
+                  ])
+                  .value(Some(self.shipping.clone()))
+                  .on_change(cx.listener(|this, value: &SharedString, _, cx| {
+                    this.shipping = value.clone();
+                    cx.notify();
+                  })),
+              )
               .child(
                 Checkbox::new("notifications")
                   .label("Notifications")
@@ -266,6 +285,26 @@ impl Render for Gallery {
                   .gap(Space::Small200)
                   .children(tones.map(|(label, tone)| badge(label).tone(tone).strong(true))),
               ),
+          ))
+          .child(section(
+            "Tabs",
+            stack()
+              .gap(Space::Base)
+              .child(
+                Tabs::new("orders")
+                  .tabs([
+                    TabItem::new("all", "All"),
+                    TabItem::new("open", "Open"),
+                    TabItem::new("closed", "Closed"),
+                    TabItem::new("archived", "Archived").disabled(true),
+                  ])
+                  .selected(self.tab.clone())
+                  .on_select(cx.listener(|this, value: &SharedString, _, cx| {
+                    this.tab = value.clone();
+                    cx.notify();
+                  })),
+              )
+              .child(text(format!("Showing {} orders", self.tab)).color(TextColor::Subdued)),
           ))
           .child(section(
             "Feedback",
