@@ -4,7 +4,9 @@ use gpui::{
   AccessibleAction, App, Entity, FocusHandle, FontWeight, IntoElement, KeyDownEvent, MouseButton,
   Orientation, RenderOnce, Role, SharedString, Window, div, prelude::*, px, relative,
 };
-use gpui_base::slider::{SliderIndicator, SliderState, SliderThumb, SliderTrack, SliderValue};
+use gpui_base::slider::{
+  SliderEvent, SliderIndicator, SliderState, SliderThumb, SliderTrack, SliderValue,
+};
 
 use crate::components::checkbox::focus_visible;
 use crate::components::focus::{DISABLED_OPACITY, focus_ring};
@@ -86,15 +88,15 @@ fn key_delta(event: &KeyDownEvent, rtl: bool, step: f32, range: f32) -> Option<f
   }
 }
 
-/// How far a thumb at `now` moves to reach `target`, kept between `lowest` and `highest`. The
-/// target is put on the step grid counted from `min` first, so where it lands does not depend on
-/// where the thumb was. Bounds the wrong way round, as after a new maximum below the range, or
-/// that are not numbers, take no move.
-fn move_to(target: f32, now: f32, lowest: f32, highest: f32, min: f32, step: f32) -> Option<f32> {
+/// Where a thumb lands for a value asked for directly: on the step grid counted from `min`,
+/// between `lowest` and `highest`. It is worked out from the value asked for alone, so where the
+/// thumb was does not change it. Bounds the wrong way round, as after a new maximum below the
+/// range, or that are not numbers, take no value.
+fn landing(target: f32, lowest: f32, highest: f32, min: f32, step: f32) -> Option<f32> {
   let ordered = lowest
     .partial_cmp(&highest)
     .is_some_and(|order| order.is_le());
-  if !ordered || !target.is_finite() || !now.is_finite() {
+  if !ordered || !target.is_finite() {
     return None;
   }
   let target = if step > 0.0 && step.is_finite() && min.is_finite() {
@@ -102,7 +104,7 @@ fn move_to(target: f32, now: f32, lowest: f32, highest: f32, min: f32, step: f32
   } else {
     target
   };
-  Some(target.clamp(lowest, highest) - now)
+  Some(target.clamp(lowest, highest))
 }
 
 impl RenderOnce for RangeSlider {
@@ -181,7 +183,8 @@ impl RenderOnce for RangeSlider {
                 let target = *target as f32;
                 state.update(cx, |state, cx| {
                   // Read now, not at the last draw: an earlier request or a new minimum or
-                  // maximum may have moved things since.
+                  // maximum may have moved things since. The value is set whole, not as a move
+                  // from where the thumb was, which would lose precision on the way.
                   let value = state.value();
                   let (now, lowest, highest) = if start {
                     (value.start(), state.min_value(), value.end())
@@ -189,9 +192,21 @@ impl RenderOnce for RangeSlider {
                     (value.end(), value.start(), state.max_value())
                   };
                   let (min, step) = (state.min_value(), state.step_value());
-                  if let Some(delta) = move_to(target, now, lowest, highest, min, step) {
-                    state.step_thumb(start, delta, window, cx);
+                  let Some(landing) = landing(target, lowest, highest, min, step) else {
+                    return;
+                  };
+                  if landing == now {
+                    return;
                   }
+                  let range = if start {
+                    SliderValue::Range(landing, value.end())
+                  } else {
+                    SliderValue::Range(value.start(), landing)
+                  };
+                  state.set_value(range, window, cx);
+                  // As a key press does: a whole change at once.
+                  cx.emit(SliderEvent::Change(range));
+                  cx.emit(SliderEvent::Release(range));
                 });
               }
             })
@@ -313,48 +328,32 @@ impl RenderOnce for RangeSlider {
 
 #[cfg(test)]
 mod tests {
-  use super::move_to;
+  use super::landing;
 
-  /// The move on whole steps from 0.
-  fn whole(target: f32, now: f32, lowest: f32, highest: f32) -> Option<f32> {
-    move_to(target, now, lowest, highest, 0.0, 1.0)
+  /// Where a thumb lands on whole steps from 0.
+  fn whole(target: f32, lowest: f32, highest: f32) -> Option<f32> {
+    landing(target, lowest, highest, 0.0, 1.0)
   }
 
   #[test]
-  fn a_thumb_moves_to_a_value_within_its_bounds() {
-    assert_eq!(whole(30.0, 20.0, 0.0, 80.0), Some(10.0));
+  fn a_thumb_lands_on_a_step_within_its_bounds() {
+    assert_eq!(whole(30.4, 0.0, 80.0), Some(30.0));
     assert_eq!(
-      whole(95.0, 20.0, 0.0, 80.0),
-      Some(60.0),
+      whole(95.0, 0.0, 80.0),
+      Some(80.0),
       "it stops at the other thumb"
     );
-    assert_eq!(
-      whole(-5.0, 20.0, 0.0, 80.0),
-      Some(-20.0),
-      "and at the minimum"
-    );
+    assert_eq!(whole(-5.0, 0.0, 80.0), Some(0.0), "and at the minimum");
   }
 
   #[test]
-  fn bounds_the_wrong_way_round_or_not_numbers_take_no_move() {
+  fn bounds_the_wrong_way_round_or_not_numbers_take_no_value() {
     assert_eq!(
-      whole(45.0, 200.0, 50.0, 40.0),
+      whole(45.0, 50.0, 40.0),
       None,
       "a maximum set below the range"
     );
-    assert_eq!(whole(45.0, 20.0, f32::NAN, 80.0), None);
-    assert_eq!(whole(f32::NAN, 20.0, 0.0, 80.0), None);
-  }
-
-  #[test]
-  fn a_target_lands_on_the_same_step_wherever_the_thumb_was() {
-    // Where the thumb ends up: gpui-base adds the move to where it was.
-    let land = |now: f32| now + move_to(0.015, now, 0.0, 80.0, 0.0, 0.01).unwrap();
-    let (from_far, from_near) = (land(20.0), land(0.01));
-    assert!(
-      (from_far - from_near).abs() < 1e-4,
-      "{from_far} and {from_near}"
-    );
-    assert!((from_far - 0.02).abs() < 1e-4, "on the step: {from_far}");
+    assert_eq!(whole(45.0, f32::NAN, 80.0), None);
+    assert_eq!(whole(f32::NAN, 0.0, 80.0), None);
   }
 }
