@@ -4,10 +4,11 @@
 
 use brii::{
   Appearance, Avatar, AvatarSize, Background, Banner, Border, Button, ButtonVariant, Checkbox,
-  ControlSize, HeadingLevel, IconName, InputState, Link, Menu, MenuItem, Modal, Pagination,
-  ProgressBar, RadioGroup, RadioOption, Radius, Select, SelectOption, Slider, SliderState, Space,
-  Spinner, Switch, TabItem, Tabs, Tag, TextColor, TextField, Theme, Toast, Tone, Tooltip, badge,
-  divider, frame, heading, hstack, kbd, paragraph, stack, text,
+  Collapsible, ControlSize, DescriptionList, EmptyState, HeadingLevel, IconName, InlineError,
+  InputState, Link, Menu, MenuItem, Modal, Pagination, ProgressBar, RadioGroup, RadioOption,
+  Radius, Select, SelectOption, Skeleton, Slider, SliderState, Space, Spinner, Switch, TabItem,
+  Tabs, Tag, TextColor, TextField, Theme, Thumbnail, Toast, Tone, Tooltip, badge, divider, frame,
+  heading, hstack, kbd, paragraph, stack, text,
 };
 use gpui::{
   App, Bounds, Context, Entity, IntoElement, Render, SharedString, Window, WindowBounds,
@@ -31,6 +32,7 @@ struct Gallery {
   tab: SharedString,
   page: usize,
   deleting: bool,
+  details_open: bool,
 }
 
 impl Gallery {
@@ -60,6 +62,7 @@ impl Gallery {
       tab: "all".into(),
       page: 1,
       deleting: false,
+      details_open: false,
     }
   }
 }
@@ -399,6 +402,46 @@ impl Render for Gallery {
                   .gap(Space::Small200)
                   .child(Spinner::new("loading"))
                   .child(text("Loading orders").color(TextColor::Subdued)),
+              ),
+          ))
+          .child(section(
+            "Details",
+            stack()
+              .gap(Space::Base)
+              .child(
+                hstack()
+                  .gap(Space::Base)
+                  .child(Thumbnail::new("shirt", "Blue shirt"))
+                  .child(
+                    DescriptionList::new("order")
+                      .item("Status", text("Paid"))
+                      .item("Total", text("$42.00")),
+                  ),
+              )
+              .child(
+                brii::List::new("steps")
+                  .numbered(true)
+                  .child(text("Add products"))
+                  .child(text("Set up payments")),
+              )
+              .child(
+                Collapsible::new("details", "Shipping details")
+                  .open(self.details_open)
+                  .on_toggle(cx.listener(|this, open: &bool, _, cx| {
+                    this.details_open = *open;
+                    cx.notify();
+                  }))
+                  .child(paragraph("Standard, 3 to 5 days.")),
+              )
+              .child(InlineError::new(
+                "address",
+                "The address could not be checked",
+              ))
+              .child(Skeleton::new("loading").lines(3))
+              .child(
+                EmptyState::new("returns")
+                  .heading("No returns yet")
+                  .child(paragraph("Returns show here once a customer asks for one.")),
               ),
           ))
           .child(section(

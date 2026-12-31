@@ -49,14 +49,14 @@ Switch themes at any time with `brii::set_theme`.
 
 | Group | Components |
 |---|---|
-| Layout | `Frame`, `Stack`, `Divider`, `Card` |
-| Typography | `Text`, `Paragraph`, `Heading` |
+| Layout | `Page`, `Layout`, `Frame`, `Stack`, `Divider`, `Card`, `Collapsible` |
+| Typography | `Text`, `Paragraph`, `Heading`, `List`, `DescriptionList` |
 | Actions | `Button`, `Link`, `Menu` |
 | Forms | `TextField`, `Checkbox`, `RadioGroup`, `Switch`, `Select`, `Slider` |
 | Navigation | `Tabs`, `Pagination` |
 | Overlays | `Modal`, `Menu`, `Tooltip` |
-| Feedback | `Badge`, `Banner`, `Toast`, `ProgressBar`, `Spinner` |
-| Media | `Icon`, `Kbd`, `Avatar`, `Tag` |
+| Feedback | `Badge`, `Banner`, `Toast`, `InlineError`, `ProgressBar`, `Spinner`, `Skeleton`, `EmptyState` |
+| Media | `Icon`, `Kbd`, `Avatar`, `Thumbnail`, `Tag` |
 
 ## Gallery
 

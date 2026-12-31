@@ -64,6 +64,9 @@ icons! {
   CircleCheck => "circle-check",
   ExternalLink => "external-link",
   Loader => "loader-circle",
+  Image => "image",
+  ArrowLeft => "arrow-left",
+  Inbox => "inbox",
 }
 
 /// An asset source that serves brii's icons and nothing else.

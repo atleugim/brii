@@ -1558,3 +1558,95 @@ fn a_toast_closes_from_its_button(cx: &mut TestAppContext) {
   });
   assert_eq!(shown, 2, "the app still takes clicks while a toast shows");
 }
+
+#[gpui::test]
+fn a_collapsible_opens_from_its_header_by_pointer_and_keyboard(cx: &mut TestAppContext) {
+  let open_now = Rc::new(Cell::new(false));
+  let (cx, log, harness) = open(cx, {
+    let open_now = open_now.clone();
+    move |log, _, _| {
+      let log = log.clone();
+      brii::Collapsible::new("more", "Advanced")
+        .open(open_now.get())
+        .on_toggle(move |open, _, _| note(&log, open.to_string()))
+        .child(div().debug_selector(|| "inside".into()).size(px(10.0)))
+        .into_any_element()
+    }
+  });
+
+  draw(cx);
+  assert!(cx.debug_bounds("inside").is_none());
+  assert_eq!(element(cx, "header").expanded(), Some(false));
+  click(cx, "header");
+  open_now.set(true);
+  cx.update(|_, cx| harness.update(cx, |_, cx| cx.notify()));
+  draw(cx);
+  assert!(cx.debug_bounds("inside").is_some());
+  assert_eq!(element(cx, "header").expanded(), Some(true));
+  press(cx, "enter");
+  assert_eq!(
+    logged(&log),
+    ["true", "false"],
+    "the header asks for the other state"
+  );
+}
+
+#[gpui::test]
+fn display_components_say_what_they_are(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .child(brii::Skeleton::new("loading").lines(3))
+      .child(brii::InlineError::new("problem", "Pick a shipping option"))
+      .child(brii::Thumbnail::new("shirt", "Blue shirt"))
+      .child(
+        brii::List::new("steps")
+          .numbered(true)
+          .child(brii::text("Add products"))
+          .child(brii::text("Set up payments")),
+      )
+      .into_any_element()
+  });
+  draw(cx);
+
+  assert_eq!(element(cx, "loading").role(), Some(Role::ProgressIndicator));
+  assert_eq!(element(cx, "loading").label(), Some("Loading"));
+  assert!(by_role(cx, Role::Alert, "Pick a shipping option").is_some());
+  assert!(by_role(cx, Role::Image, "Blue shirt").is_some());
+  assert_eq!(element(cx, "steps").role(), Some(Role::List));
+  let items = cx.update(|window, _| {
+    snapshots(window)
+      .iter()
+      .filter(|element| element.role() == Some(Role::ListItem))
+      .count()
+  });
+  assert_eq!(items, 2);
+}
+
+#[gpui::test]
+fn a_page_goes_back_from_its_header(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let log = log.clone();
+    brii::Page::new("order")
+      .title("Order #1001")
+      .back(move |_, _| note(&log, "back"))
+      .child(
+        brii::Layout::new("columns")
+          .section(div().debug_selector(|| "main".into()).h(px(10.0)))
+          .aside(div().debug_selector(|| "side".into()).h(px(10.0))),
+      )
+      .into_any_element()
+  });
+
+  let back = by_role(cx, Role::Button, "Back").expect("a back button");
+  click_at(cx, &back);
+  assert_eq!(logged(&log), ["back"]);
+  draw(cx);
+  let (main, side) = (
+    cx.debug_bounds("main").unwrap(),
+    cx.debug_bounds("side").unwrap(),
+  );
+  assert!(
+    main.size.width > side.size.width,
+    "the section is wider than the aside"
+  );
+}
