@@ -60,10 +60,12 @@ impl RenderOnce for NumberField {
     } else {
       palette.border_strong
     };
-    let step = move |mark: IconName| {
+    state.update(cx, |state, cx| state.set_disabled(disabled, cx));
+    let step = move |mark: IconName, label: &'static str| {
       let hover = palette.surface_hover;
       move |button: gpui_base::Button| {
         button
+          .accessibility_label(label)
           .size(px(24.0))
           .flex()
           .items_center()
@@ -83,8 +85,8 @@ impl RenderOnce for NumberField {
       .when_some(self.label.clone(), |this, label| {
         this.accessibility_label(label)
       })
-      .decrement_button(step(IconName::Minus))
-      .increment_button(step(IconName::Plus))
+      .decrement_button(step(IconName::Minus, "Decrease value"))
+      .increment_button(step(IconName::Plus, "Increase value"))
       .input(Input::new(&state))
       .flex()
       .items_center()

@@ -80,6 +80,30 @@ impl RenderOnce for Avatar {
   fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
     let palette = Theme::palette(cx);
     let size = self.size.px();
+    let (surface, text, text_size) = (
+      palette.surface_active,
+      palette.text_secondary,
+      px((size * 0.4).round()),
+    );
+    let letters = SharedString::from(initials(&self.name));
+    // The initials again while a picture loads, and in its place when it cannot load.
+    let instead = {
+      let letters = letters.clone();
+      move || {
+        div()
+          .size_full()
+          .rounded(Radius::Full.px())
+          .flex()
+          .items_center()
+          .justify_center()
+          .bg(surface)
+          .text_color(text)
+          .text_size(text_size)
+          .font_weight(FontWeight::SEMIBOLD)
+          .child(letters.clone())
+          .into_any_element()
+      }
+    };
     // Each part is rounded itself: GPUI clips children to a rectangle, not to rounded corners.
     let avatar = gpui_base::Avatar::new()
       .size_full()
@@ -88,7 +112,9 @@ impl RenderOnce for Avatar {
           AvatarImage::new(source)
             .size_full()
             .rounded(Radius::Full.px())
-            .object_fit(ObjectFit::Cover),
+            .object_fit(ObjectFit::Cover)
+            .with_loading(instead.clone())
+            .with_fallback(instead),
         )
       })
       .fallback(
@@ -98,11 +124,11 @@ impl RenderOnce for Avatar {
           .flex()
           .items_center()
           .justify_center()
-          .bg(palette.surface_active)
-          .text_color(palette.text_secondary)
-          .text_size(px((size * 0.4).round()))
+          .bg(surface)
+          .text_color(text)
+          .text_size(text_size)
           .font_weight(FontWeight::SEMIBOLD)
-          .child(SharedString::from(initials(&self.name))),
+          .child(letters),
       );
     div()
       .id(self.id)

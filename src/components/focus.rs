@@ -1,6 +1,12 @@
-//! How a control shows that the keyboard is on it.
+//! How a control shows that the keyboard is on it, and how panels hand focus around.
 
-use gpui::{App, BoxShadow, ElementId, FocusHandle, Hsla, Window, point, px};
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui::{
+  App, Bounds, BoxShadow, ElementId, FocusHandle, Hsla, IntoElement, Pixels, Point, Styled as _,
+  Window, canvas, point, px,
+};
 
 pub(crate) const RING_WIDTH: f32 = 2.0;
 pub(crate) const DISABLED_OPACITY: f32 = 0.5;
@@ -24,7 +30,7 @@ struct HeldFocus {
 
 /// The focus handle of a panel over the window, such as a modal, kept under `key`. When `open`
 /// turns true it takes focus, remembering what had it; when it turns false it gives focus back,
-/// if that is still on screen.
+/// if the panel still has it and what had it is still on screen.
 pub(crate) fn hold_focus(
   key: ElementId,
   open: bool,
@@ -42,6 +48,8 @@ pub(crate) fn hold_focus(
   };
   if open != was_open {
     let before = if open { window.focused(cx) } else { None };
+    // Focus goes back only from a panel that still has it: if another panel took it, it stays.
+    let owns_focus = focus.contains_focused(window, cx) || window.focused(cx).is_none();
     let restore = state.update(cx, |state, _| {
       state.was_open = open;
       if open {
@@ -55,7 +63,8 @@ pub(crate) fn hold_focus(
     window.defer(cx, move |window, cx| {
       if open {
         focus.focus(window, cx);
-      } else if let Some(before) = restore
+      } else if owns_focus
+        && let Some(before) = restore
         && before.is_rendered(window)
       {
         before.focus(window, cx);
@@ -63,4 +72,23 @@ pub(crate) fn hold_focus(
     });
   }
   focus
+}
+
+/// Where a panel's trigger was last drawn, so a press on it is not read as a press outside the
+/// panel: the trigger toggles the panel itself.
+#[derive(Clone, Default)]
+pub(crate) struct TriggerArea(Rc<Cell<Bounds<Pixels>>>);
+
+impl TriggerArea {
+  /// An empty child, laid over the trigger, that records where the trigger is.
+  pub(crate) fn marker(&self) -> impl IntoElement {
+    let area = self.0.clone();
+    canvas(move |bounds, _, _| area.set(bounds), |_, _, _, _| {})
+      .absolute()
+      .size_full()
+  }
+
+  pub(crate) fn contains(&self, position: Point<Pixels>) -> bool {
+    self.0.get().contains(&position)
+  }
 }

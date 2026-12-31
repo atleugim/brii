@@ -7,11 +7,25 @@ use gpui::{
 use gpui_base::TestSupportExt as _;
 use gpui_base::{ColorPickerState, ColorSwatch};
 
-use crate::components::focus::{DISABLED_OPACITY, focus_ring};
+use crate::components::focus::{DISABLED_OPACITY, TriggerArea, focus_ring};
 use crate::components::text::readable_once;
 use crate::components::text_field::TextField;
 use crate::theme::Theme;
 use crate::tokens::{ControlSize, Radius, Space, TextSize};
+
+struct PanelState {
+  focus: gpui::FocusHandle,
+  panel_focus: gpui::FocusHandle,
+  was_open: bool,
+  trigger: TriggerArea,
+}
+
+/// Whether two colors look the same, see-through ones included, to the nearest of 256 steps.
+fn same_color(a: Hsla, b: Hsla) -> bool {
+  let (a, b) = (a.to_rgb(), b.to_rgb());
+  let step = |channel: f32| (channel * 255.0).round() as i32;
+  [a.r, a.g, a.b, a.a].map(step) == [b.r, b.g, b.b, b.a].map(step)
+}
 
 /// A button with the color and its hex value, which opens a panel of swatches and a hex field.
 /// Picking a swatch or typing a hex value changes the color; Escape and a press outside close the
@@ -71,10 +85,20 @@ impl RenderOnce for ColorPicker {
     let palette = *Theme::palette(cx);
     let size = ControlSize::Base;
     let state = self.state;
-    let focus = window
-      .use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| cx.focus_handle())
-      .read(cx)
-      .clone();
+    let panel = window.use_keyed_state((self.id.clone(), "panel"), cx, |_, cx| PanelState {
+      focus: cx.focus_handle(),
+      panel_focus: cx.focus_handle(),
+      was_open: false,
+      trigger: TriggerArea::default(),
+    });
+    let (focus, panel_focus, trigger_area) = {
+      let panel = panel.read(cx);
+      (
+        panel.focus.clone(),
+        panel.panel_focus.clone(),
+        panel.trigger.clone(),
+      )
+    };
     // A default value reaches the hex field and the sliders here, as gpui-base asks.
     state.update(cx, |state, cx| state.sync_pending_value(window, cx));
     let (open, value, hex_input) = {
@@ -85,14 +109,24 @@ impl RenderOnce for ColorPicker {
         picker.hex_input().clone(),
       )
     };
+    // However the panel closes, by a pick, a hex value, Escape or a press outside, focus goes back
+    // to the button if the panel had it.
+    let closed = panel.read(cx).was_open && !open;
+    if closed && (panel_focus.contains_focused(window, cx) || window.focused(cx).is_none()) {
+      let focus = focus.clone();
+      window.defer(cx, move |window, cx| focus.focus(window, cx));
+    }
+    panel.update(cx, |panel, _| panel.was_open = open);
+    // Closing without a pick drops a color typed but not applied.
     let set_open = {
-      let (state, focus) = (state.clone(), focus.clone());
+      let state = state.clone();
       move |open: bool, window: &mut Window, cx: &mut App| {
-        state.update(cx, |state, cx| state.set_open(open, cx));
-        if !open {
-          let focus = focus.clone();
-          window.defer(cx, move |window, cx| focus.focus(window, cx));
-        }
+        state.update(cx, |state, cx| {
+          if !open {
+            state.clear_preview(window, cx);
+          }
+          state.set_open(open, cx)
+        });
       }
     };
     let shown: SharedString = value.map(hex).unwrap_or_else(|| "No color".into()).into();
@@ -113,7 +147,7 @@ impl RenderOnce for ColorPicker {
       let close = set_open.clone();
       let swatches = self.swatches.iter().enumerate().map(|(ix, color)| {
         let state = state.clone();
-        let selected = value.is_some_and(|value| hex(value) == hex(*color));
+        let selected = value.is_some_and(|value| same_color(value, *color));
         div().id(("swatch", ix)).test_support().child(
           ColorSwatch::new(("color", ix), *color)
             .selected(selected)
@@ -134,6 +168,7 @@ impl RenderOnce for ColorPicker {
           div()
             .id("color-panel")
             .test_support()
+            .track_focus(&panel_focus)
             .occlude()
             .w(px(240.0))
             .flex()
@@ -154,7 +189,11 @@ impl RenderOnce for ColorPicker {
             }])
             .on_mouse_down_out({
               let close = close.clone();
-              move |_, window, cx| close(false, window, cx)
+              move |event, window, cx| {
+                if !trigger_area.contains(event.position) {
+                  close(false, window, cx)
+                }
+              }
             })
             .on_key_down(move |event, window, cx| {
               if event.keystroke.key == "escape" {
@@ -193,6 +232,7 @@ impl RenderOnce for ColorPicker {
         div()
           .id("trigger")
           .test_support()
+          .relative()
           .flex()
           .items_center()
           .gap(Space::Small200.px())
@@ -217,7 +257,8 @@ impl RenderOnce for ColorPicker {
             div()
               .font_family("Menlo")
               .child(readable_once("value", shown)),
-          ),
+          )
+          .child(panel.read(cx).trigger.marker()),
       )
       // At the bottom edge of the field, so the anchored panel opens under it.
       .child(div().relative().h_0().children(popup));
@@ -243,12 +284,23 @@ impl RenderOnce for ColorPicker {
 
 #[cfg(test)]
 mod tests {
-  use super::hex;
+  use super::{hex, same_color};
 
   #[test]
   fn hex_writes_the_red_green_and_blue_channels() {
     assert_eq!(hex(gpui::rgb(0x3366ff).into()), "#3366FF");
     assert_eq!(hex(gpui::black()), "#000000");
     assert_eq!(hex(gpui::white()), "#FFFFFF");
+  }
+
+  #[test]
+  fn colors_differ_by_how_see_through_they_are() {
+    let red = gpui::red();
+    assert!(same_color(red, red));
+    assert!(!same_color(red, red.opacity(0.5)));
+    assert!(same_color(
+      gpui::rgb(0x3366ff).into(),
+      gpui::rgb(0x3366ff).into()
+    ));
   }
 }

@@ -1,13 +1,13 @@
 //! DatePicker: a field that opens a calendar to pick a day.
 
 use gpui::{
-  App, ElementId, Entity, FontWeight, IntoElement, RenderOnce, SharedString, Window, anchored,
-  deferred, div, prelude::*, px,
+  App, ElementId, Entity, FontWeight, IntoElement, RenderOnce, SharedString, Subscription, Window,
+  anchored, deferred, div, prelude::*, px,
 };
 use gpui_base::TestSupportExt as _;
-use gpui_base::{Calendar, CalendarItemKind, CalendarState, Date};
+use gpui_base::{Calendar, CalendarEvent, CalendarItemKind, CalendarState};
 
-use crate::components::focus::{DISABLED_OPACITY, focus_ring};
+use crate::components::focus::{DISABLED_OPACITY, TriggerArea, focus_ring};
 use crate::components::text::readable_once;
 use crate::icons::{IconName, IconSize, icon};
 use crate::theme::Theme;
@@ -79,7 +79,8 @@ impl DatePicker {
 struct PickerState {
   focus: gpui::FocusHandle,
   open: bool,
-  date: Date,
+  trigger: TriggerArea,
+  _picks: Subscription,
 }
 
 /// The name of a month, from 1.
@@ -93,27 +94,35 @@ impl RenderOnce for DatePicker {
     let size = ControlSize::Base;
     let calendar = self.state;
     let date = calendar.read(cx).date();
-    let picker = window.use_keyed_state((self.id.clone(), "picker"), cx, |_, cx| PickerState {
-      focus: cx.focus_handle(),
-      open: false,
-      date,
+    let picker = window.use_keyed_state((self.id.clone(), "picker"), cx, |window, cx| {
+      // A pick closes the calendar and hands focus back to the field, the same day picked again
+      // too; a date the app sets changes only what the field shows.
+      let picks = cx.subscribe_in(
+        &calendar,
+        window,
+        |picker: &mut PickerState, _, _: &CalendarEvent, window, cx| {
+          if picker.open {
+            picker.open = false;
+            picker.focus.focus(window, cx);
+            cx.notify();
+          }
+        },
+      );
+      PickerState {
+        focus: cx.focus_handle(),
+        open: false,
+        trigger: TriggerArea::default(),
+        _picks: picks,
+      }
     });
-    // A new day closes the calendar: the pick is made.
-    let picked = picker.read(cx).date != date;
-    if picked {
-      picker.update(cx, |picker, _| {
-        picker.date = date;
-        picker.open = false;
-      });
-    }
-    let (focus, open) = {
+    let (focus, open, trigger_area) = {
       let picker = picker.read(cx);
-      (picker.focus.clone(), picker.open && !self.disabled)
+      (
+        picker.focus.clone(),
+        picker.open && !self.disabled,
+        picker.trigger.clone(),
+      )
     };
-    if picked {
-      let focus = focus.clone();
-      window.defer(cx, move |window, cx| focus.focus(window, cx));
-    }
     let set_open = {
       let (picker, calendar, focus) = (picker.clone(), calendar.clone(), focus.clone());
       move |open: bool, window: &mut Window, cx: &mut App| {
@@ -142,6 +151,7 @@ impl RenderOnce for DatePicker {
     let trigger = div()
       .id("trigger")
       .test_support()
+      .relative()
       .flex()
       .items_center()
       .gap(Space::Small300.px())
@@ -171,7 +181,8 @@ impl RenderOnce for DatePicker {
           .size(IconSize::Small)
           .color(palette.text_secondary),
       )
-      .child(div().flex_1().child(readable_once("value", shown.clone())));
+      .child(div().flex_1().child(readable_once("value", shown.clone())))
+      .child(trigger_area.marker());
 
     let popup = open.then(|| {
       let close = set_open.clone();
@@ -199,7 +210,11 @@ impl RenderOnce for DatePicker {
             }])
             .on_mouse_down_out({
               let close = close.clone();
-              move |_, window, cx| close(false, window, cx)
+              move |event, window, cx| {
+                if !trigger_area.contains(event.position) {
+                  close(false, window, cx)
+                }
+              }
             })
             .on_key_down(move |event, window, cx| {
               if event.keystroke.key == "escape" {

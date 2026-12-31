@@ -54,14 +54,25 @@ impl Pagination {
 }
 
 impl RenderOnce for Pagination {
-  fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+  fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
     let palette = *Theme::palette(cx);
     let pages = self.pages.max(1);
     let page = self.page.clamp(1, pages);
-    let step = |id: &'static str, label: &'static str, mark: IconName, to: Option<usize>| {
+    let handles = window
+      .use_keyed_state((self.id.clone(), "steps"), cx, |_, cx| {
+        [cx.focus_handle(), cx.focus_handle()]
+      })
+      .read(cx)
+      .clone();
+    let step = |id: &'static str,
+                label: &'static str,
+                mark: IconName,
+                to: Option<usize>,
+                focus: &gpui::FocusHandle| {
       let (ring, hover) = (palette.focus_ring, palette.surface_hover);
       let on_change = self.on_change.clone();
       gpui_base::Button::new(id)
+        .track_focus(focus)
         .accessibility_label(label)
         .disabled(to.is_none())
         .when_some(to.zip(on_change), |this, (to, on_change)| {
@@ -85,18 +96,37 @@ impl RenderOnce for Pagination {
       "Previous page",
       IconName::ChevronLeft,
       (page > 1).then(|| page - 1),
+      &handles[0],
     );
     let next = step(
       "next",
       "Next page",
       IconName::ChevronRight,
       (page < pages).then(|| page + 1),
+      &handles[1],
     );
+    // Left and Right move between the two buttons, past a disabled one, the other way round in
+    // a right-to-left layout.
+    let enabled = [page > 1, page < pages];
+    let rtl = gpui_base::LayoutDirection::global(cx).is_rtl();
+    let arrows = move |event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut App| {
+      let forward = match event.keystroke.key.as_str() {
+        "right" => !rtl,
+        "left" => rtl,
+        _ => return,
+      };
+      let target = usize::from(forward);
+      if enabled[target] && !handles[target].is_focused(window) {
+        handles[target].focus(window, cx);
+        cx.stop_propagation();
+      }
+    };
     div()
       .id(self.id)
       .test_support()
       .role(Role::Navigation)
       .aria_label("Pagination")
+      .on_key_down(arrows)
       .flex()
       .items_center()
       .gap(Space::Small200.px())

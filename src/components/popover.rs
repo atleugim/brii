@@ -11,7 +11,7 @@ use crate::tokens::{Radius, Space};
 /// of actions use [`crate::Menu`].
 ///
 /// ```ignore
-/// Popover::new("filters", Button::new("open", "Filters").disclosure())
+/// Popover::new("filters", Button::new("open", "Filters"))
 ///   .child(Checkbox::new("paid").label("Paid"))
 /// ```
 #[derive(IntoElement)]

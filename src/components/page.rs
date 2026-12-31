@@ -8,7 +8,7 @@ use gpui::{
 };
 
 use crate::components::focus::focus_ring;
-use crate::components::text::readable_once;
+use crate::components::text::{readable_heading, readable_once};
 use crate::icons::{IconName, IconSize, icon};
 use crate::theme::Theme;
 use crate::tokens::{Radius, Space, TextSize};
@@ -118,7 +118,7 @@ impl RenderOnce for Page {
           .line_height(TextSize::XLarge.line_height())
           .font_weight(FontWeight::BOLD)
           .text_color(palette.text)
-          .child(readable_once("title", self.title)),
+          .child(readable_heading("title", self.title)),
       )
       .children(self.subtitle.map(|subtitle| {
         div()
@@ -190,9 +190,11 @@ impl Layout {
 impl RenderOnce for Layout {
   fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
     let column = |grow: f32, min: f32, children: Vec<AnyElement>| {
+      // The basis decides when the columns wrap; with no minimum, a column still fits a narrow
+      // window once it is alone on its row.
       let mut column = div()
-        .flex_basis(px(0.0))
-        .min_w(px(min))
+        .flex_basis(px(min))
+        .min_w_0()
         .flex()
         .flex_col()
         .gap(Space::Large100.px())

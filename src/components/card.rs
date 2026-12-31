@@ -4,7 +4,7 @@ use gpui::{
   AnyElement, App, IntoElement, RenderOnce, SharedString, StyleRefinement, Window, div, prelude::*,
 };
 
-use crate::components::text::{call_site_id, readable};
+use crate::components::text::{call_site_id, readable_heading, unique_id};
 use crate::macros::apply_style;
 use crate::theme::Theme;
 use crate::tokens::{Radius, Space, TextSize};
@@ -55,7 +55,7 @@ impl RenderOnce for Card {
         .line_height(TextSize::Large.line_height())
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(palette.text)
-        .child(readable(self.id, title, window, cx))
+        .child(readable_heading(unique_id(self.id, window, cx), title))
     });
     let element = div()
       .flex()

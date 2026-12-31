@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui::{
   App, Entity, Focusable as _, FontWeight, IntoElement, KeyDownEvent, MouseButton, RenderOnce,
-  Role, SharedString, Window, anchored, deferred, div, prelude::*, px,
+  Role, ScrollHandle, SharedString, Window, anchored, deferred, div, prelude::*, px,
 };
 use gpui_base::TestSupportExt as _;
 use gpui_base::input::{Input, InputAccessibility, InputState};
@@ -81,12 +81,13 @@ pub(crate) fn matching<'a>(options: &'a [SelectOption], query: &str) -> Vec<&'a 
     .collect()
 }
 
-/// What the list keeps between frames: the highlighted row, and the text it was closed on, so it
-/// stays closed until the text changes.
+/// What the list keeps between frames: the highlighted row, the text it was closed on, so it
+/// stays closed until the text changes, and its scroll position.
 #[derive(Default)]
 struct ListState {
   active: usize,
   closed_on: Option<SharedString>,
+  scroll: ScrollHandle,
 }
 
 impl RenderOnce for Combobox {
@@ -104,13 +105,25 @@ impl RenderOnce for Combobox {
       .into_iter()
       .cloned()
       .collect();
+    // Once the text moves off what the list was closed on, the list may open again, even back on
+    // that same text.
+    if list
+      .read(cx)
+      .closed_on
+      .as_ref()
+      .is_some_and(|closed_on| *closed_on != query)
+    {
+      list.update(cx, |list, _| list.closed_on = None);
+    }
     let closed = list.read(cx).closed_on.as_ref() == Some(&query);
+    let scroll = list.read(cx).scroll.clone();
     let open = focused && !matches.is_empty() && !closed;
     let active = list.read(cx).active.min(matches.len().saturating_sub(1));
 
     let accessibility = InputAccessibility::new(Some(Role::ComboBox))
       .with_label(self.label.clone())
-      .with_value_exposed(true);
+      .with_value_exposed(true)
+      .with_expanded(Some(open));
     state.update(cx, |state, cx| {
       state.set_disabled(disabled, cx);
       state.set_accessibility(accessibility);
@@ -145,15 +158,16 @@ impl RenderOnce for Combobox {
           }
           return;
         }
+        let highlight = |list: &Entity<ListState>, ix: usize, cx: &mut App| {
+          list.update(cx, |list, cx| {
+            list.active = ix;
+            list.scroll.scroll_to_item(ix);
+            cx.notify();
+          })
+        };
         match event.keystroke.key.as_str() {
-          "down" => list.update(cx, |list, cx| {
-            list.active = (active + 1) % matches.len();
-            cx.notify();
-          }),
-          "up" => list.update(cx, |list, cx| {
-            list.active = (active + matches.len() - 1) % matches.len();
-            cx.notify();
-          }),
+          "down" => highlight(&list, (active + 1) % matches.len(), cx),
+          "up" => highlight(&list, (active + matches.len() - 1) % matches.len(), cx),
           "enter" => pick(&matches[active], window, cx),
           "escape" => list.update(cx, |list, cx| {
             list.closed_on = Some(query.clone());
@@ -223,6 +237,7 @@ impl RenderOnce for Combobox {
             .min_w(px(200.0))
             .max_h(px(240.0))
             .overflow_y_scroll()
+            .track_scroll(&scroll)
             .flex()
             .flex_col()
             .p(Space::Small400.px())

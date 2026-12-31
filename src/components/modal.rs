@@ -136,9 +136,12 @@ impl RenderOnce for Modal {
         )
     });
 
+    // As tall as the window allows; the body scrolls, the title and actions stay in view.
+    let max_height = window.viewport_size().height - Space::Large400.px() * 2.0;
     let popup = DialogPopup::new()
       .w(px(self.size.width()))
       .max_w_full()
+      .max_h(max_height)
       .flex()
       .flex_col()
       .rounded(Radius::XLarge.px())
@@ -158,6 +161,7 @@ impl RenderOnce for Modal {
           .flex()
           .items_center()
           .justify_between()
+          .flex_none()
           .gap(Space::Base.px())
           .pl(Space::Large200.px())
           .pr(Space::Base.px())
@@ -175,6 +179,10 @@ impl RenderOnce for Modal {
       )
       .child(
         div()
+          .id("body")
+          .flex_1()
+          .min_h_0()
+          .overflow_y_scroll()
           .flex()
           .flex_col()
           .gap(Space::Base.px())
@@ -188,6 +196,7 @@ impl RenderOnce for Modal {
           div()
             .flex()
             .justify_end()
+            .flex_none()
             .gap(Space::Small200.px())
             .px(Space::Large200.px())
             .py(Space::Base.px())

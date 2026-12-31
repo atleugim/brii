@@ -5,7 +5,7 @@ use gpui::{
   prelude::*, px,
 };
 
-use crate::components::text::readable_once;
+use crate::components::text::readable_heading;
 use crate::icons::{IconName, IconSize, icon};
 use crate::theme::Theme;
 use crate::tokens::{Radius, Space, TextSize};
@@ -95,7 +95,7 @@ impl RenderOnce for EmptyState {
           .line_height(TextSize::Large.line_height())
           .font_weight(FontWeight::SEMIBOLD)
           .text_color(palette.text)
-          .child(readable_once("heading", self.heading)),
+          .child(readable_heading("heading", self.heading)),
       )
       .child(
         div()

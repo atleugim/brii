@@ -363,7 +363,7 @@ impl Render for Gallery {
                 order
               }
             });
-            DataTable::new("orders")
+            DataTable::new("order-table")
               .label("Orders")
               .columns([
                 DataColumn::new("Order").sortable(),
@@ -531,7 +531,7 @@ impl Render for Gallery {
               .child(
                 hstack()
                   .gap(Space::Small200)
-                  .child(Spinner::new("loading"))
+                  .child(Spinner::new("orders-loading"))
                   .child(text("Loading orders").color(TextColor::Subdued)),
               ),
           ))

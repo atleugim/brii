@@ -174,15 +174,20 @@ impl RenderOnce for Sheet {
         )
       });
     let request = on_close.clone();
-    // Under gpui-base's popups, so a select or a menu inside the sheet opens over it.
+    // Under gpui-base's popups, so a select or a menu inside the sheet opens over it, and over
+    // the modal it may be inside.
     deferred(
       gpui_base::Sheet::new(cx)
         .focus_handle(focus)
-        .request_close(move |window, cx| request(window, cx))
+        .request_close(move |window, cx| {
+          // gpui-base lets Escape go on to the panels under this one; only this one closes.
+          cx.stop_propagation();
+          request(window, cx)
+        })
         .overlay(div().absolute().inset_0().bg(gpui::black().opacity(0.45)))
         .surface(panel),
     )
-    .priority(gpui_base::POPUP_PRIORITY / 2)
+    .priority(gpui_base::layer_priority(gpui_base::POPUP_PRIORITY / 2))
     .into_any_element()
   }
 }
