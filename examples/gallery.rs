@@ -3,17 +3,18 @@
 //! theme it opens with; otherwise it follows the system.
 
 use brii::{
-  Appearance, AppliedFilter, Avatar, AvatarSize, Background, Banner, Border, Breadcrumbs, Button,
-  ButtonGroup, ButtonGroupItem, ButtonVariant, CalendarState, Checkbox, Collapsible, ColorPicker,
-  ColorPickerState, Combobox, ControlSize, DataColumn, DataTable, DatePicker, DescriptionList,
-  DropZone, DroppedFiles, EmptyState, Filters, HeadingLevel, HourCycle, IconName, IndexTable,
-  InlineError, InputState, Link, MediaCard, Menu, MenuItem, Modal, NavigationItem, NavigationList,
-  NavigationSection, NumberField, OtpState, Pagination, PinInput, Popover, ProgressBar, RadioGroup,
-  RadioOption, Radius, RangeSlider, ResourceItem, ResourceList, Select, SelectOption, Sheet,
-  Skeleton, Slider, SliderState, SortDirection, Space, Spinner, Stepper, Switch, TabItem, Tabs,
-  Tag, TextArea, TextColor, TextField, TextareaState, Theme, Thumbnail, TimeField, TimeFieldState,
-  Toast, Tone, Tooltip, Tree, TreeItem, TreeState, VideoThumbnail, badge, divider, frame, heading,
-  hstack, kbd, paragraph, stack, text,
+  AlertDialog, Appearance, AppliedFilter, Avatar, AvatarSize, Background, Banner, Border,
+  Breadcrumbs, Button, ButtonGroup, ButtonGroupItem, ButtonVariant, CalendarState, Checkbox,
+  Collapsible, ColorPicker, ColorPickerState, Combobox, ContextMenu, ControlSize, DataColumn,
+  DataTable, DatePicker, DescriptionList, DropZone, DroppedFiles, EmptyState, Filters,
+  HeadingLevel, HourCycle, HoverCard, IconName, IndexTable, InlineError, InputState, Link,
+  MediaCard, Menu, MenuItem, Modal, NavigationItem, NavigationList, NavigationSection, NumberField,
+  OtpState, Pagination, PinInput, Popover, ProgressBar, RadioGroup, RadioOption, Radius,
+  RangeSlider, ResourceItem, ResourceList, Select, SelectOption, Sheet, Skeleton, Slider,
+  SliderState, SortDirection, Space, Spinner, Stepper, Switch, TabItem, Tabs, Tag, TextArea,
+  TextColor, TextField, TextareaState, Theme, Thumbnail, TimeField, TimeFieldState, Toast, Tone,
+  Tooltip, Tree, TreeItem, TreeState, VideoThumbnail, badge, divider, frame, heading, hstack, kbd,
+  paragraph, stack, text,
 };
 use gpui::{
   App, Bounds, Context, Entity, IntoElement, Render, SharedString, Window, WindowBounds,
@@ -56,6 +57,7 @@ struct Gallery {
   step: usize,
   files: Entity<TreeState>,
   deleting: bool,
+  removing: bool,
   details_open: bool,
 }
 
@@ -133,6 +135,7 @@ impl Gallery {
         ])
       }),
       deleting: false,
+      removing: false,
       details_open: false,
     }
   }
@@ -786,6 +789,14 @@ impl Render for Gallery {
                     cx.notify();
                   })),
               )
+              .child(
+                Button::new("remove-products", "Remove products…").on_click(cx.listener(
+                  |this, _, _, cx| {
+                    this.removing = true;
+                    cx.notify();
+                  },
+                )),
+              )
               .child(Button::new("show-toast", "Save").on_click(|_, window, cx| {
                 brii::toast(Toast::new("Your changes were saved"), window, cx)
               }))
@@ -797,6 +808,41 @@ impl Render for Gallery {
                 )
               })),
           ))
+          .child(section("Context menu and hover card", {
+            let gallery = cx.entity();
+            let pick = |action: &'static str| {
+              let gallery = gallery.clone();
+              move |_: &mut Window, cx: &mut App| record(&gallery, action, cx)
+            };
+            hstack()
+              .gap(Space::Large100)
+              .items_center()
+              .child(
+                ContextMenu::new(
+                  "file-menu",
+                  frame()
+                    .padding(Space::Base)
+                    .border(Border::Base)
+                    .radius(Radius::Base)
+                    .child(text("Right-click this file, or press Shift-F10 on it"))
+                    .child(Button::new("context-file", "notes.txt")),
+                )
+                .items([
+                  MenuItem::action("Rename", pick("Renamed notes.txt")).shortcut("F2"),
+                  MenuItem::action("Duplicate", pick("Duplicated notes.txt")),
+                  MenuItem::separator(),
+                  MenuItem::action("Delete", pick("Deleted notes.txt")).tone(Tone::Critical),
+                ]),
+              )
+              .child(
+                HoverCard::new("ada-card", Link::new("ada", "Ada Lovelace"))
+                  .child(text("Ada Lovelace").weight(brii::TextWeight::Semibold))
+                  .child(
+                    paragraph("Wrote the first program, for a machine that was never built.")
+                      .color(TextColor::Subdued),
+                  ),
+              )
+          }))
           .child(section(
             "Feedback",
             stack()
@@ -973,6 +1019,22 @@ impl Render for Gallery {
               .on_click(move |_, _, cx| delete(cx)),
           ])
           .on_close(move |_, cx| close(cx))
+      })
+      .child({
+        let gallery = cx.entity();
+        let close = move |cx: &mut App| {
+          gallery.update(cx, |gallery, cx| {
+            gallery.removing = false;
+            cx.notify();
+          })
+        };
+        let remove = close.clone();
+        AlertDialog::new("remove-alert")
+          .open(self.removing)
+          .title("Remove 3 products?")
+          .description("They leave every sales channel. You can't undo this.")
+          .confirm("Remove", move |_, cx| remove(cx))
+          .on_cancel(move |_, cx| close(cx))
       })
   }
 }

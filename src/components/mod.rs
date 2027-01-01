@@ -1,5 +1,6 @@
 //! The components, one module each.
 
+mod alert_dialog;
 mod avatar;
 mod badge;
 mod banner;
@@ -20,6 +21,7 @@ mod empty_state;
 mod filters;
 pub(crate) mod focus;
 mod frame;
+mod hover_card;
 mod index_table;
 mod inline_error;
 mod kbd;
@@ -60,6 +62,7 @@ pub(crate) mod tooltip;
 mod tree;
 mod video_thumbnail;
 
+pub use alert_dialog::AlertDialog;
 pub use avatar::{Avatar, AvatarSize};
 pub use badge::{Badge, badge};
 pub use banner::Banner;
@@ -79,13 +82,14 @@ pub use drop_zone::{DropZone, DroppedFiles};
 pub use empty_state::EmptyState;
 pub use filters::{AppliedFilter, Filters};
 pub use frame::{Background, Border, Frame, frame};
+pub use hover_card::HoverCard;
 pub use index_table::IndexTable;
 pub use inline_error::InlineError;
 pub use kbd::{Kbd, kbd};
 pub use link::Link;
 pub use list::List;
 pub use media_card::MediaCard;
-pub use menu::{Menu, MenuItem};
+pub use menu::{ContextMenu, Menu, MenuItem};
 pub use modal::{Modal, ModalSize};
 pub use navigation_list::{NavigationItem, NavigationList, NavigationSection};
 pub use number_field::NumberField;

@@ -4387,3 +4387,329 @@ fn a_navigation_row_says_its_badge_and_any_value_is_a_safe_id(cx: &mut TestAppCo
   assert!(by_role(cx, Role::Heading, "Settings").is_some());
   assert!(by_role(cx, Role::Button, "Title").is_some());
 }
+
+fn open_alert(cx: &mut TestAppContext) -> (&mut VisualTestContext, Log) {
+  let open_now = Rc::new(Cell::new(false));
+  let (cx, log, _) = open(cx, move |log, _, cx| {
+    let view = cx.entity();
+    let (opener, confirmer, canceller) = (open_now.clone(), open_now.clone(), open_now.clone());
+    let (confirmed, cancelled) = (log.clone(), log.clone());
+    let (view_confirm, view_cancel) = (view.clone(), view.clone());
+    div()
+      .size_full()
+      .child(Button::new("show", "Delete…").on_click(move |_, _, cx| {
+        opener.set(true);
+        view.update(cx, |_, cx| cx.notify());
+      }))
+      .child(
+        brii::AlertDialog::new("delete")
+          .open(open_now.get())
+          .title("Delete 3 products?")
+          .description("This can't be undone.")
+          .confirm("Delete", move |_, cx| {
+            note(&confirmed, "delete");
+            confirmer.set(false);
+            view_confirm.update(cx, |_, cx| cx.notify());
+          })
+          .on_cancel(move |_, cx| {
+            note(&cancelled, "cancel");
+            canceller.set(false);
+            view_cancel.update(cx, |_, cx| cx.notify());
+          }),
+      )
+      .into_any_element()
+  });
+  (cx, log)
+}
+
+fn alert_shown(cx: &mut VisualTestContext) -> bool {
+  by_role(cx, Role::AlertDialog, "Delete 3 products?").is_some_and(|alert| alert.visible())
+}
+
+#[gpui::test]
+fn an_alert_dialog_waits_for_an_answer_and_reaches_cancel_first(cx: &mut TestAppContext) {
+  let (cx, log) = open_alert(cx);
+
+  click(cx, "show");
+  assert!(alert_shown(cx), "it opens");
+  let alert = by_role(cx, Role::AlertDialog, "Delete 3 products?").expect("an alert dialog");
+  assert_eq!(alert.description(), Some("This can't be undone."));
+
+  press(cx, "enter");
+  cx.simulate_click(point(px(4.0), px(4.0)), Modifiers::default());
+  draw(cx);
+  assert!(
+    logged(&log).is_empty(),
+    "neither Enter nor the backdrop answers it"
+  );
+  assert!(alert_shown(cx));
+
+  keys(cx, "tab");
+  assert_eq!(
+    element(cx, "cancel").focused(),
+    Some(true),
+    "Tab reaches Cancel first"
+  );
+  keys(cx, "escape");
+  draw(cx);
+  assert_eq!(logged(&log), ["cancel"]);
+  assert!(!alert_shown(cx));
+  assert_eq!(element(cx, "show").focused(), Some(true), "focus goes back");
+
+  click(cx, "show");
+  click(cx, "confirm");
+  assert_eq!(logged(&log), ["cancel", "delete"]);
+}
+
+#[gpui::test]
+fn a_hover_card_opens_after_the_pointer_rests_and_closes_after_it_leaves(cx: &mut TestAppContext) {
+  let (cx, _, _) = open(cx, |_, _, _| {
+    div()
+      .pt(px(200.0))
+      .pl(px(100.0))
+      .child(
+        brii::HoverCard::new("ada", Link::new("ada-link", "Ada Lovelace"))
+          .child(brii::paragraph("Wrote the first program.")),
+      )
+      .into_any_element()
+  });
+
+  let link = element(cx, "ada-link");
+  cx.simulate_mouse_move(link.bounds().center(), None, Modifiers::default());
+  cx.executor().advance_clock(Duration::from_millis(100));
+  draw(cx);
+  assert!(!shown(cx, "brii-hover-card"), "not on a passing pointer");
+  cx.executor().advance_clock(Duration::from_secs(1));
+  draw(cx);
+  assert!(
+    shown(cx, "brii-hover-card"),
+    "the card opens once the pointer rests"
+  );
+  assert!(text_shown(cx, "Wrote the first program."));
+
+  cx.simulate_mouse_move(point(px(4.0), px(4.0)), None, Modifiers::default());
+  cx.executor().advance_clock(Duration::from_secs(1));
+  draw(cx);
+  assert!(
+    !shown(cx, "brii-hover-card"),
+    "it closes after the pointer leaves"
+  );
+}
+
+fn right_click(cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>) {
+  cx.simulate_event(gpui::MouseDownEvent {
+    button: gpui::MouseButton::Right,
+    position: at,
+    click_count: 1,
+    ..Default::default()
+  });
+  cx.simulate_event(gpui::MouseUpEvent {
+    button: gpui::MouseButton::Right,
+    position: at,
+    click_count: 1,
+    ..Default::default()
+  });
+  draw(cx);
+}
+
+fn open_context_menu(cx: &mut TestAppContext) -> (&mut VisualTestContext, Log) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let (rename, delete) = (log.clone(), log.clone());
+    div()
+      .p(px(40.0))
+      .child(
+        brii::ContextMenu::new(
+          "file-menu",
+          div()
+            .w(px(200.0))
+            .h(px(40.0))
+            .child(Button::new("file", "notes.txt")),
+        )
+        .items([
+          brii::MenuItem::action("Rename", move |_, _| note(&rename, "rename")),
+          brii::MenuItem::separator(),
+          brii::MenuItem::action("Delete", move |_, _| note(&delete, "delete"))
+            .tone(brii::Tone::Critical),
+        ]),
+      )
+      .into_any_element()
+  });
+  (cx, log)
+}
+
+fn context_menu_shown(cx: &mut VisualTestContext) -> bool {
+  draw(cx);
+  cx.update(|window, _| {
+    snapshots(window)
+      .into_iter()
+      .any(|node| node.role() == Some(Role::MenuItem) && node.label() == Some("Rename"))
+  })
+}
+
+#[gpui::test]
+fn a_context_menu_opens_at_the_pointer_and_runs_the_picked_action(cx: &mut TestAppContext) {
+  let (cx, log) = open_context_menu(cx);
+
+  assert!(!context_menu_shown(cx));
+  let file = element(cx, "file");
+  right_click(cx, file.bounds().center());
+  assert!(context_menu_shown(cx), "a right click opens it");
+  let rename = by_role(cx, Role::MenuItem, "Rename").expect("an action");
+  assert_eq!(rename.focused(), Some(true), "the first action takes focus");
+  assert!(
+    (rename.bounds().origin.y - file.bounds().center().y).abs() < px(24.0),
+    "it opens at the pointer"
+  );
+  keys(cx, "down");
+  assert_eq!(
+    by_role(cx, Role::MenuItem, "Delete").and_then(|delete| delete.focused()),
+    Some(true),
+    "Down skips the separator"
+  );
+  press(cx, "enter");
+  assert_eq!(logged(&log), ["delete"]);
+  assert!(!context_menu_shown(cx), "picking closes it");
+}
+
+#[gpui::test]
+fn a_context_menu_opens_from_the_keyboard_and_escape_gives_focus_back(cx: &mut TestAppContext) {
+  let (cx, log) = open_context_menu(cx);
+
+  keys(cx, "tab");
+  assert_eq!(element(cx, "file").focused(), Some(true));
+  keys(cx, "shift-f10");
+  assert!(context_menu_shown(cx), "Shift-F10 opens it");
+  keys(cx, "escape");
+  assert!(!context_menu_shown(cx));
+  assert_eq!(element(cx, "file").focused(), Some(true), "focus goes back");
+
+  let file = element(cx, "file");
+  right_click(cx, file.bounds().center());
+  cx.simulate_click(point(px(4.0), px(300.0)), Modifiers::default());
+  draw(cx);
+  assert!(!context_menu_shown(cx), "a press outside closes it");
+  assert!(logged(&log).is_empty());
+}
+
+#[gpui::test]
+fn a_context_menu_in_a_modal_shows_over_it_and_escape_closes_only_the_menu(
+  cx: &mut TestAppContext,
+) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let (rename, closed) = (log.clone(), log.clone());
+    let actions = (0..30).map(|ix| brii::MenuItem::action(format!("Action {ix}"), |_, _| {}));
+    brii::Modal::new("files")
+      .open(true)
+      .title("Files")
+      .child(
+        brii::ContextMenu::new("file-menu", Button::new("file", "notes.txt")).items(
+          std::iter::once(brii::MenuItem::action("Rename", move |_, _| {
+            note(&rename, "rename")
+          }))
+          .chain(actions),
+        ),
+      )
+      .on_close(move |_, _| note(&closed, "close modal"))
+      .into_any_element()
+  });
+
+  let file = element(cx, "file");
+  right_click(cx, file.bounds().center());
+  assert!(context_menu_shown(cx));
+  keys(cx, "escape");
+  assert!(!context_menu_shown(cx), "Escape closes the menu");
+  assert!(logged(&log).is_empty(), "and leaves the modal open");
+
+  // Reopened after it was scrolled, it starts on its first action, in view.
+  right_click(cx, file.bounds().center());
+  keys(cx, "end");
+  keys(cx, "escape");
+  right_click(cx, file.bounds().center());
+  let rename = by_role(cx, Role::MenuItem, "Rename").expect("the first action");
+  assert_eq!(rename.focused(), Some(true));
+  assert!(
+    (rename.bounds().origin.y - file.bounds().center().y).abs() < px(24.0),
+    "the first action is in view, at the pointer, not scrolled away"
+  );
+  click_at(cx, &rename);
+  assert_eq!(
+    logged(&log),
+    ["rename"],
+    "the menu is over the modal, so the click reaches it"
+  );
+}
+
+#[gpui::test]
+fn opening_an_open_context_menu_again_still_gives_focus_back_to_the_target(
+  cx: &mut TestAppContext,
+) {
+  let (cx, _) = open_context_menu(cx);
+
+  keys(cx, "tab");
+  keys(cx, "shift-f10");
+  keys(cx, "shift-f10");
+  assert!(context_menu_shown(cx));
+  keys(cx, "escape");
+  assert!(!context_menu_shown(cx));
+  assert_eq!(
+    element(cx, "file").focused(),
+    Some(true),
+    "focus goes back to the target"
+  );
+
+  let file = element(cx, "file");
+  right_click(cx, file.bounds().center());
+  right_click(cx, file.bounds().center());
+  keys(cx, "escape");
+  assert_eq!(
+    element(cx, "file").focused(),
+    Some(true),
+    "also after two right clicks"
+  );
+}
+
+#[gpui::test]
+fn a_context_menu_in_a_popover_keeps_the_popover_open_when_picked(cx: &mut TestAppContext) {
+  let (cx, log, _) = open(cx, |log, _, _| {
+    let pick = log.clone();
+    let actions = (0..6).map(|ix| brii::MenuItem::action(format!("Action {ix}"), |_, _| {}));
+    div()
+      .p(px(40.0))
+      .child(
+        brii::Popover::new("panel", Button::new("open-panel", "Open")).child(
+          brii::ContextMenu::new("file-menu", Button::new("file", "notes.txt")).items(
+            actions.chain(std::iter::once(brii::MenuItem::action(
+              "Last",
+              move |_, _| note(&pick, "last"),
+            ))),
+          ),
+        ),
+      )
+      .into_any_element()
+  });
+
+  click(cx, "open-panel");
+  let file = element(cx, "file");
+  right_click(cx, file.bounds().center());
+  let last = by_role(cx, Role::MenuItem, "Last").expect("an action below the panel");
+  assert!(
+    last.bounds().origin.y > file.bounds().bottom() + px(60.0),
+    "it lies outside the panel"
+  );
+  click_at(cx, &last);
+  assert_eq!(logged(&log), ["last"]);
+  assert!(shown(cx, "file"), "the popover stays open");
+
+  right_click(cx, file.bounds().center());
+  cx.simulate_click(point(px(4.0), px(500.0)), Modifiers::default());
+  draw(cx);
+  assert!(
+    !context_menu_shown_named(cx, "Last"),
+    "a press outside both closes the menu"
+  );
+  assert!(!shown(cx, "file"), "and the popover");
+}
+
+fn context_menu_shown_named(cx: &mut VisualTestContext, label: &str) -> bool {
+  by_role(cx, Role::MenuItem, label).is_some()
+}
